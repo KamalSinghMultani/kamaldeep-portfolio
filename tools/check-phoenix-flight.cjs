@@ -89,7 +89,9 @@ const path = require('node:path');
     near(diagonal.distance, axisDistance, 1e-7);
     assert(diagonal.actualSpeed <= 17 + 1e-8, 'Diagonal input has no speed advantage');
   }
-  const rates = [30, 60, 120, 144].map(fps => simulate(make(), { forward: .8, strafe: -.3, turn: .3, climb: .12, boost: true }, 5, fps));
+  // Active frames at 10–20 FPS must retain elapsed simulation time. Hidden-tab
+  // recovery has its own reset path and must not make ordinary low FPS slow flight.
+  const rates = [60, 10, 15, 20, 30, 120, 144].map(fps => simulate(make(), { forward: .8, strafe: -.3, turn: .3, climb: .12, boost: true }, 5, fps));
   rates.slice(1).forEach(state => {
     assert(separation(state.position, rates[0].position) < .025, 'Trajectory is refresh-rate independent');
     near(state.yaw, rates[0].yaw, .001); near(state.speed, rates[0].speed, .001);
@@ -109,7 +111,7 @@ const path = require('node:path');
   const beforeResume = { ...paused.position };
   stepFlight(paused, { paused: false }, 1000); assert.deepEqual(paused.position, beforeResume);
   stepFlight(paused, { forward: 1, boost: true }, 1000);
-  assert(separation(paused.position, beforeResume) <= 30 * .051);
+  assert(separation(paused.position, beforeResume) <= 30 * .201, 'A resumed long gap has at most 200 ms of bounded movement');
 
   const wall = make({ position: { x: 0, y: 45, z: 20 }, resolveMotion: resolver([block(60, 100, 2, 0, 45, 0)]) });
   let sawHit = false;
@@ -119,6 +121,20 @@ const path = require('node:path');
   });
   assert(sawHit && wall.blocked && wall.actualSpeed < .01);
   assert.equal(requestTrick(wall, 'loop'), false, 'A blocked bird has no actual motion speed for a loop');
+  const glancingWallMesh = block(100, 80, 1, 0, 45, 0);
+  glancingWallMesh.rotation.y = Math.PI / 4;
+  glancingWallMesh.updateMatrixWorld(true);
+  const glancingWorld = createCollisionWorld([glancingWallMesh]);
+  const glancing = make({ position: { x: 0, y: 45, z: 30 }, resolveMotion: glancingWorld.constrainMotion });
+  let glancingContact = false;
+  simulate(glancing, { forward: 1 }, 4, 60, (state, previous) => {
+    glancingContact ||= Boolean(state.collision?.hit);
+    assert.equal(state.position.y, 45, 'Glancing wall contact preserves uncommanded height');
+    assert((state.position.x + state.position.z) / Math.SQRT2 > 1.7, 'The body stays on the outside of the rotated wall');
+    assert(separation(state.position, previous) <= 17 / 60 + .001, 'A tangent slide has no contact teleport');
+  });
+  assert(glancingContact && glancing.position.x > 5 && glancing.position.z < 5,
+    'Forward input glides along a slanted vertical wall instead of sticking at first contact');
   const roof = make({ position: { x: 0, y: 15, z: 0 }, resolveMotion: resolver([block(100, 2, 100, 0, 25, 0)]) });
   simulate(roof, { climb: 1 }, 2, 60, state => {
     assert(state.position.y <= 22.8 + 1e-6); assert.equal(state.position.x, 0); assert.equal(state.position.z, 0);
@@ -183,7 +199,6 @@ const path = require('node:path');
   stepFlight(cancelled, { climb: -1 }, 1 / 60);
   assert.equal(cancelled.trick, null); assert.equal(cancelled.position.x, cancellationStart.x); assert.equal(cancelled.position.z, cancellationStart.z);
   assert(cancelled.position.y < cancellationStart.y && cancelled.trickPitch !== 0);
-  assert.equal(cancelled.recoveryRemaining, 0, 'Cancelled loops retain no automatic transport');
   const heldPosition = { ...cancelled.position }; simulate(cancelled, {}, 1); assert.deepEqual(cancelled.position, heldPosition);
   const brakeRoll = make(); requestTrick(brakeRoll, 'rollLeft'); simulate(brakeRoll, {}, .3);
   stepFlight(brakeRoll, { brake: true, forward: 1, climb: 1 }, 1 / 60);

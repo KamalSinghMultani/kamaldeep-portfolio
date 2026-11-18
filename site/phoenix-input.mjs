@@ -9,6 +9,6 @@ export function readFlightCommands(keys, pointer = {}) {
     turn: unit(axis(held('ArrowRight'), held('ArrowLeft')) + (pointer.turn || 0)),
     climb: unit(axis(held('Space', 'ArrowUp'), held('KeyC', 'ArrowDown')) + (pointer.climb || 0) + (pointer.vertical || 0)),
     boost: Boolean(pointer.boost || held('ShiftLeft', 'ShiftRight')),
-    brake: Boolean(pointer.stop || held('KeyX')),
+    brake: held('KeyX'),
   };
 }

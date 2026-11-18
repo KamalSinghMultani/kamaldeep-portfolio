@@ -27,7 +27,7 @@ export const DEFAULT_CAMERA_OPTIONS = Object.freeze({
   cameraRadius: .55,
   fov: 57,
   followRoll: false,
-  maximumDelta: .05,
+  maximumDelta: .2,
 });
 
 const TAU = Math.PI * 2;

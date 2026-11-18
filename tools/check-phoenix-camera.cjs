@@ -90,6 +90,15 @@ const path = require('node:path');
   const shortLength = blocked.armLength;
   updateCameraRig(blocked, fixed, 1 / 60, { collision: undefined });
   assert(blocked.armLength > shortLength && blocked.position.z < 6, 'Arm extends gradually after obstruction');
+  const releasedArms = [60, 10, 15, 20, 30, 120].map(fps => {
+    const arm = createCameraState(fixed, { collision });
+    for (let i = 0; i < fps; i++) updateCameraRig(arm, fixed, 1 / fps, { collision: undefined });
+    return arm;
+  });
+  for (const arm of releasedArms.slice(1)) {
+    assert(arm.position.distanceTo(releasedArms[0].position) < 1e-7,
+      'Leaving a wall extends the camera over the same elapsed time at 10–120 FPS');
+  }
   const portrait = createCameraState(pilot(), { aspect: .45 });
   assert(portrait.position.z > 20, 'Narrow screens keep the full wingspan in view');
   assert(Number.isFinite(portrait.fov));

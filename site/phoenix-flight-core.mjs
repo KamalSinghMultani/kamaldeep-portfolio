@@ -25,11 +25,11 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const validPosition = p => p && [p.x, p.y, p.z].every(Number.isFinite);
 
 export const DEFAULT_FLIGHT_OPTIONS = Object.freeze({
-  cruiseSpeed: 17, boostSpeed: 30, minimumSpeed: 0, brakeSpeed: 0,
+  cruiseSpeed: 17, boostSpeed: 30,
   speedResponse: 5.5, turnResponse: 5.8, pitchResponse: 5.2, bankResponse: 4.8,
   maximumTurnRate: 1.08, maximumPitch: .65, maximumBank: .62,
   minimumAltitude: 2.5, maximumAltitude: 160, worldRadius: 400,
-  boundaryMargin: 32, bodyRadius: 1.2, maximumDelta: .05,
+  boundaryMargin: 32, bodyRadius: 1.2, maximumDelta: .2,
   integrationStep: 1 / 120, rollDuration: 1.15, loopDuration: 3.2,
   minimumLoopSpeed: 8, trickRecovery: 6.5,
 });
@@ -77,7 +77,6 @@ function resolve(state, start, end) {
 function cancelTrick(state, reason) {
   if (!state.trick) return;
   Object.assign(state.commandVelocity, { forward: 0, strafe: 0, climb: 0 });
-  state.recoveryVelocity = null; state.recoveryRemaining = 0;
   state.trick = null;
   state.trickRoll = angle(state.trickRoll); state.trickPitch = angle(state.trickPitch);
   state.trickCancelledReason = reason;
@@ -87,7 +86,7 @@ export function createFlightState(options = {}) {
   const p = options.position || options.spawn || { x: 0, y: 38, z: 135 };
   const config = configuration({}, options);
   const state = { config, spawn: { position: { x: finite(p.x, 0), y: finite(p.y, 38), z: finite(p.z, 135) },
-    yaw: finite(options.yaw, 0), pitch: finite(options.pitch, 0), speed: 0 }, position: {}, velocity: {} };
+    yaw: finite(options.yaw, 0), pitch: finite(options.pitch, 0) }, position: {}, velocity: {} };
   return resetFlight(state, options);
 }
 
@@ -97,14 +96,13 @@ export function resetFlight(state, options = {}) {
   Object.assign(state.position, bounded({ x: finite(p.x, state.spawn.position.x), y: finite(p.y, state.spawn.position.y), z: finite(p.z, state.spawn.position.z) }, state.config));
   state.yaw = angle(finite(options.yaw, state.spawn.yaw));
   state.pitch = clamp(finite(options.pitch, state.spawn.pitch), -state.config.maximumPitch, state.config.maximumPitch);
-  state.motionPitch = 0; state.bank = 0; state.turnRate = 0;
+  state.bank = 0; state.turnRate = 0;
   state.speed = 0;
   Object.assign(state.commandVelocity ??= {}, { forward: 0, strafe: 0, climb: 0 });
   state.actualSpeed = 0; state.paused = Boolean(options.paused); state.time = 0; state.distance = 0;
-  state.boundaryAssist = 0; state.terrainAssist = false;
+  state.boundaryAssist = 0;
   state.collision = null; state.blocked = false; state.startedPenetrating = false;
   state.trick = null; state.trickRoll = 0; state.trickPitch = 0;
-  state.recoveryVelocity = null; state.recoveryRemaining = 0;
   state.trickRejectedReason = ''; state.trickCancelledReason = '';
   Object.assign(state.velocity, { x: 0, y: 0, z: 0 });
   return state;
@@ -123,11 +121,10 @@ export function requestTrick(state, name) {
   if (!['rollLeft', 'rollRight', 'loop'].includes(name)) return reject('Unknown trick.');
   if (state.paused) return reject('Resume flight before performing a trick.');
   if (state.trick) return reject('A trick is already in progress.');
-  if (state.recoveryRemaining > 0) return reject('Wait for the flight path to settle.');
   if (Math.abs(state.trickRoll) > .02 || Math.abs(state.trickPitch) > .02) return reject('Wait for the wings to settle.');
   const c = state.config;
   const trick = { name, elapsed: 0, duration: name === 'loop' ? c.loopDuration : c.rollDuration,
-    start: { ...state.position }, yaw: state.yaw, pitch: state.motionPitch, speed: state.actualSpeed };
+    start: { ...state.position }, yaw: state.yaw, pitch: state.pitch, speed: state.actualSpeed };
   if (name === 'loop') {
     if (state.actualSpeed < c.minimumLoopSpeed) return reject('Gain some speed before looping.');
     const actualForward = state.velocity.x * Math.sin(state.yaw) - state.velocity.z * Math.cos(state.yaw);
@@ -137,7 +134,6 @@ export function requestTrick(state, name) {
     }
     // Entry follows the already visible attitude; vertical/sideways travel is
     // rejected above instead of snapping a hovering bird through ninety degrees.
-    trick.pitch = state.pitch;
     trick.radius = trick.speed * trick.duration / TAU;
     let previous = { ...state.position };
     for (let i = 1; i <= 96; i++) {
@@ -163,12 +159,15 @@ function applyMotion(state, old, wanted, climb, intent) {
   const ascentLimit = climb < -.001 ? old.y : Math.max(old.y, candidate.y);
   let intentBlocked = result.position.y > ascentLimit + 1e-8;
   if (intent && !result.startedPenetrating) {
-    const dx = result.position.x - old.x, dz = result.position.z - old.z;
-    const components = { forward: dx * Math.sin(intent.yaw) - dz * Math.cos(intent.yaw),
-      strafe: dx * Math.cos(intent.yaw) + dz * Math.sin(intent.yaw), climb: result.position.y - old.y };
-    for (const axis of ['forward', 'strafe', 'climb']) {
-      intentBlocked ||= Math.abs(intent[axis]) < 1e-10 ? Math.abs(components[axis]) > 1e-8 : components[axis] * intent[axis] < -1e-8;
-    }
+    const dx = result.position.x - old.x, dy = result.position.y - old.y, dz = result.position.z - old.z;
+    const requestedX = Math.sin(intent.yaw) * intent.forward + Math.cos(intent.yaw) * intent.strafe;
+    const requestedZ = -Math.cos(intent.yaw) * intent.forward + Math.sin(intent.yaw) * intent.strafe;
+    // Horizontal commands can slide along a wall while retaining forward
+    // progress. Locking every inactive local axis made glancing contacts stick.
+    const verticalOnly = intent.forward === 0 && intent.strafe === 0;
+    const horizontalBlocked = verticalOnly ? Math.abs(dx) > 1e-8 || Math.abs(dz) > 1e-8 : dx * requestedX + dz * requestedZ < -1e-8;
+    const verticalBlocked = intent.climb === 0 ? Math.abs(dy) > 1e-8 : dy * intent.climb < -1e-8;
+    intentBlocked ||= horizontalBlocked || verticalBlocked;
   }
   if (!result.startedPenetrating && intentBlocked) {
     result.position = { ...old }; result.hit = true; result.intentBlocked = true;
@@ -211,7 +210,7 @@ export function stepFlight(state, input = {}, deltaSeconds = 0, options) {
       trick.elapsed = Math.min(trick.duration, trick.elapsed + h);
       const phase = Math.min(1, trick.elapsed / trick.duration);
       const next = phase >= 1 - 1e-10 ? { ...trick.start } : loopPosition(trick, phase);
-      state.yaw = trick.yaw; state.pitch = trick.pitch; state.motionPitch = trick.pitch;
+      state.yaw = trick.yaw; state.pitch = trick.pitch;
       state.bank = damped(state.bank, 0, c.bankResponse, h).value;
       state.trickPitch = TAU * phase;
       const motion = applyMotion(state, old, next, 1);
@@ -243,7 +242,6 @@ export function stepFlight(state, input = {}, deltaSeconds = 0, options) {
         }
       }
       state.speed = Math.hypot(state.commandVelocity.forward, state.commandVelocity.strafe, state.commandVelocity.climb);
-      state.motionPitch = state.speed > 1e-8 ? Math.atan2(state.commandVelocity.climb, Math.hypot(state.commandVelocity.forward, state.commandVelocity.strafe)) : 0;
       const next = { x: old.x + Math.sin(yawMid) * travel.forward + Math.cos(yawMid) * travel.strafe,
         y: old.y + travel.climb, z: old.z - Math.cos(yawMid) * travel.forward + Math.sin(yawMid) * travel.strafe };
       const constrained = applyMotion(state, old, next, vertical, { yaw: yawMid, forward, strafe, climb: vertical });
