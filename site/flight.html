@@ -16,6 +16,7 @@
     <header class="flight-header">
       <a class="identity" href="quick.html"><span class="identity-mark" aria-hidden="true">K<span>•</span>S</span><span>Kamaldeep Singh<small>The island</small></span></a>
       <nav aria-label="Flight controls">
+        <button id="destinations-toggle" type="button" aria-expanded="false" aria-controls="destination-menu" hidden>Island chart</button>
         <button id="view-toggle" type="button" hidden>Island view</button>
         <button id="flight-pause" type="button" hidden>Pause</button>
         <a href="quick.html">Quick résumé <span aria-hidden="true">↗</span></a>
@@ -26,7 +27,7 @@
       <div class="intro-copy">
         <span class="eyebrow">An open sky. A little curiosity.</span>
         <h1 id="intro-title">Take the<br><em>scenic route.</em></h1>
-        <p>Your phoenix. An island to explore.<br>Move on your command. Release to hover.</p>
+        <p>Follow the lanterns from the moon gate to the lighthouse. Land to explore the island and the work I’ve built along the way.</p>
         <button id="flight-start" class="primary" type="button" disabled><span id="start-label">Preparing the island</span><span aria-hidden="true">↗</span></button>
         <div id="asset-progress" class="load-progress" role="progressbar" aria-label="Loading island and phoenix" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
         <span id="load-status" role="status">Loading the island and phoenix…</span>
@@ -44,10 +45,59 @@
     <div id="flight-hud" class="flight-hud" hidden>
       <div class="flight-location"><i aria-hidden="true"></i><span id="flight-location">Over the island</span><span id="flight-state">Cruising</span></div>
       <p id="flight-feedback" class="flight-feedback" role="status"></p>
-      <div class="keyboard-help"><span><kbd>W</kbd><kbd>S</kbd> forward/back · <kbd>A</kbd><kbd>D</kbd> sideways</span><span><kbd>←</kbd><kbd>→</kbd> turn</span><span><kbd>Space</kbd><kbd>C</kbd> up/down</span><span><kbd>Shift</kbd> fast</span><span><kbd>X</kbd> stop</span><span><kbd>Q</kbd><kbd>E</kbd> roll · <kbd>L</kbd> loop</span><button id="flight-reset" type="button">Return to start <span aria-hidden="true">↻</span></button></div>
+      <div class="destination-guide"><span id="guide-direction" aria-hidden="true">↑</span><div><span id="guide-name">About</span><small id="guide-distance"></small></div></div>
+      <div id="landing-action" class="landing-action" hidden><button id="flight-land" class="primary" type="button">Land here</button><span id="landing-hint"></span></div>
+      <button id="flight-cancel-landing" class="cancel-landing" type="button" hidden>Cancel landing</button>
+      <div class="keyboard-help"><span><kbd>W</kbd><kbd>S</kbd> forward/back · <kbd>A</kbd><kbd>D</kbd> sideways</span><span><kbd>←</kbd><kbd>→</kbd> turn</span><span><kbd>Space</kbd><kbd>C</kbd> up/down</span><span><kbd>Shift</kbd> fast · <kbd>X</kbd> stop</span><span><kbd>Enter</kbd> land</span><span><kbd>Q</kbd><kbd>E</kbd> roll · <kbd>L</kbd> loop</span><button id="flight-reset" type="button">Return to start <span aria-hidden="true">↻</span></button></div>
       <div class="touch-help">Stick: move / turn · ↑ / ↓: vertical · release: hover</div>
       <div class="flight-instruments" aria-hidden="true"><span id="speed-value">0</span><small>FLIGHT SPEED</small><i></i><span id="height-value">0</span><small>ALTITUDE</small></div>
     </div>
+    <aside id="destination-menu" class="destination-menu" aria-labelledby="destination-heading" hidden>
+      <button id="destinations-close" class="panel-close" type="button" aria-label="Close destinations">×</button>
+      <h2 id="destination-heading">Island chart</h2>
+      <ol id="destination-list"></ol>
+      <p>Choose a heading, fly there, then land to explore.</p>
+    </aside>
+    <dialog id="resume-panel" class="resume-panel" aria-labelledby="landmark-title">
+      <div id="exhibit-world" aria-hidden="true"></div>
+      <div id="landmark-intro">
+        <p id="landmark-section"></p>
+        <h2 id="landmark-title" tabindex="-1"></h2>
+      </div>
+      <div id="landmark-targets" aria-label="Explore this landmark"></div>
+      <div id="landing-nav">
+        <button type="button" id="landmark-leave">Fly away ↗</button>
+        <button type="button" id="next-landmark"></button>
+      </div>
+      <section class="exhibit-dock" hidden>
+        <header class="exhibit-header">
+          <button type="button" id="show-landmark">← <span id="resume-eyebrow"></span></button>
+          <nav class="exhibit-switch" aria-label="Inspect objects">
+            <button id="exhibit-previous" type="button" aria-label="Previous object">←</button>
+            <span id="exhibit-counter"></span>
+            <button id="exhibit-next" type="button" aria-label="Next object">→</button>
+          </nav>
+        </header>
+        <div id="exhibit-scroll" class="exhibit-scroll">
+          <div aria-live="polite" aria-atomic="true">
+            <h2 id="resume-title" tabindex="-1"></h2>
+            <p id="exhibit-subject"></p>
+            <p id="resume-summary"></p>
+          </div>
+          <div id="exhibit-demo" hidden>
+            <button id="exhibit-demonstrate" type="button"></button>
+            <p id="exhibit-result" role="status"></p>
+          </div>
+          <details id="exhibit-notes"><summary>Read field notes</summary><ul id="resume-content"></ul></details>
+          <div id="resume-links" class="resume-links"></div>
+        </div>
+        <footer>
+          <button id="resume-depart" type="button">Fly away <span aria-hidden="true">↗</span></button>
+          <button id="exhibit-route" type="button"></button>
+          <p id="resume-message" role="status"></p>
+        </footer>
+      </section>
+    </dialog>
     <div id="touch-controls" class="touch-controls" hidden>
       <div id="flight-stick" class="flight-stick" role="group" aria-label="Drag up/down to move forward/back, left/right to turn"><i></i><span></span></div>
       <div class="touch-actions"><button id="touch-climb" type="button" aria-label="Climb">↑</button><button id="touch-descend" type="button" aria-label="Descend">↓</button><button id="touch-boost" type="button">Boost</button></div>

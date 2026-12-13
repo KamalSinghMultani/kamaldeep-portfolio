@@ -8,6 +8,7 @@ lenticular asset helpers remain for the retained historical source. Existing
 project demos in site/media/ are linked only when the corresponding file exists.
 """
 import json
+import hashlib
 import os
 import re
 import subprocess
@@ -191,9 +192,30 @@ def main():
     for name in ('index.html', 'quick.html', 'kamaldeep-singh-resume.pdf',
                  'quick-workshop.mjs', 'quick-workshop-core.mjs',
                  'flight.html', 'phoenix-island.css', 'phoenix-island.mjs',
-                 'phoenix-flight-core.mjs', 'phoenix-terrain.mjs', 'phoenix-collision.mjs',
-                 'phoenix-camera.mjs', 'phoenix-model.mjs', 'phoenix-input.mjs'):
+                 'phoenix-flight-core.mjs', 'phoenix-collision.mjs',
+                 'phoenix-camera.mjs', 'phoenix-model.mjs', 'phoenix-input.mjs',
+                 'phoenix-journey.mjs', 'phoenix-waypoints.mjs', 'phoenix-route.mjs',
+                 'phoenix-exhibits.mjs', 'phoenix-resume.json', 'phoenix-craft.mjs',
+                 'phoenix-coast.mjs', 'phoenix-peaks.mjs', 'phoenix-yards.mjs'):
         shutil.copy2(os.path.join(HERE, name), os.path.join(release, name))
+    # A cached station renderer and a newer flight controller cannot share one
+    # session. Resolve the entire island module graph to this release's bytes.
+    def versioned(name):
+        with open(os.path.join(release, name), 'rb') as asset:
+            digest = hashlib.sha256(asset.read()).hexdigest()[:12]
+        return f'{name}?v={digest}'
+
+    imports = {'./' + name: './' + versioned(name) for name in sorted(os.listdir(release))
+               if name.startswith('phoenix-') and name.endswith('.mjs')}
+    flight_page = os.path.join(release, 'flight.html')
+    with open(flight_page, encoding='utf-8') as source:
+        flight_html = source.read()
+    import_map = '<script type="importmap">' + json.dumps({'imports': imports}) + '</script>'
+    flight_html = flight_html.replace('</head>', import_map + '\n</head>')
+    for name in ('phoenix-island.mjs', 'phoenix-island.css'):
+        flight_html = flight_html.replace('"' + name + '"', '"' + versioned(name) + '"')
+    with open(flight_page, 'w', encoding='utf-8') as target:
+        target.write(flight_html)
     shutil.copytree(VENDOR, os.path.join(release, 'vendor'))
     media = os.path.join(HERE, 'media')
     if os.path.isdir(media):

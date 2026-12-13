@@ -7,3 +7,318 @@
 @media(max-width:800px){.flight-feedback{left:24px;top:123px}}
 @media(max-width:480px){.flight-feedback{left:18px;top:140px}.touch-tricks{bottom:37px}.touch-tricks button{padding:8px 10px;font-size:9px}.flight-instruments{bottom:215px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
+
+/* A bearing in the sky stays compact. The detailed chart opens on demand. */
+.destination-guide {
+  position: absolute;
+  inset: 106px 38px auto auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(45vw, 310px);
+  padding: 9px 15px 9px 10px;
+  border-radius: 24px 4px 4px 24px;
+  background: rgba(6, 23, 31, .84);
+  color: var(--white);
+}
+#guide-direction {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border: 1px solid #99875b;
+  border-radius: 50%;
+  font: 22px/1 Georgia, serif;
+  color: #edce83;
+}
+#guide-name, #guide-distance { display: block; }
+#guide-name { font-size: 12px; font-weight: 600; }
+#guide-distance { margin-top: 3px; font-size: 10px; color: var(--muted); }
+.landing-action, .cancel-landing {
+  position: absolute;
+  left: 50%;
+  bottom: max(19%, 103px);
+  transform: translateX(-50%);
+}
+.landing-action { display: grid; justify-items: center; width: max-content; max-width: 90%; text-align: center; }
+.landing-action .primary, .cancel-landing {
+  pointer-events: auto;
+  min-height: 42px;
+  padding: 10px 17px;
+  border: 1px solid #ead9ad;
+  border-radius: 3px;
+  background: #f1e3bf;
+  color: #152324;
+  font-size: 13px;
+  font-weight: 700;
+}
+.landing-action .primary:disabled { cursor: default; background: #c7c5b6; opacity: .85; }
+#landing-hint {
+  margin-top: 5px;
+  padding: 3px 8px;
+  border-radius: 3px;
+  background: rgba(5, 18, 26, .88);
+  color: var(--white);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.destination-menu {
+  position: absolute;
+  z-index: 6;
+  top: 81px;
+  right: 36px;
+  width: min(332px, calc(100vw - 32px));
+  max-height: calc(100% - 110px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 22px 21px 17px;
+  background: #101f25;
+  border: 1px solid #756f52;
+  box-shadow: 0 10px 38px #06101580;
+}
+.destination-menu .panel-close {
+  position: absolute;
+  top: 9px;
+  right: 10px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 24px;
+}
+.destination-menu h2 { font: 400 27px/1.2 'Marcellus', Georgia, serif; margin: 0 0 15px; }
+.destination-menu ol { list-style: none; margin: 0; padding: 0; }
+.destination-menu li + li { border-top: 1px solid #374249; }
+.destination-menu li button {
+  display: grid;
+  width: 100%;
+  gap: 4px;
+  min-height: 47px;
+  padding: 9px 10px;
+  border: 0;
+  border-left: 2px solid transparent;
+  text-align: left;
+  background: transparent;
+  color: var(--white);
+  font: 500 14px/1.35 'DM Sans', Arial, sans-serif;
+}
+.destination-menu li button small { color: var(--muted); font-size: 11px; font-weight: 400; }
+.destination-menu li button:hover, .destination-menu li button[aria-pressed="true"] {
+  border-left-color: var(--gold);
+  background: #25312f;
+}
+.destination-menu li button[aria-pressed="true"] span { color: #ecd29a; }
+.destination-menu p { margin: 14px 0 0; font-size: 11px; line-height: 1.6; color: var(--muted); }
+
+/* The transparent modal keeps the scene available for picking. Only the lower
+   corner carries an inscription, leaving the physical object in view. */
+dialog.resume-panel {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--white);
+}
+.resume-panel::backdrop { background: transparent; }
+#exhibit-world { position: absolute; inset: 0; touch-action: manipulation; }
+.exhibit-dock {
+  --dock-side: clamp(16px, 3vw, 42px);
+  position: absolute;
+  left: max(var(--dock-side), env(safe-area-inset-left));
+  bottom: max(22px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  width: min(395px, 40vw);
+  max-height: min(66%, 540px);
+  background: #122327f5;
+  border: 1px solid #68716a;
+  border-top: 2px solid #c0a46d;
+  border-radius: 2px;
+  box-shadow: 0 7px 26px #08151870;
+  overflow: hidden;
+}
+.exhibit-header, .exhibit-dock footer { padding: 0 15px; }
+.exhibit-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid #3e4c48;
+}
+#resume-eyebrow { color: #edce96; font-size: 10px; font-weight: 600; letter-spacing: .03em; }
+.exhibit-switch { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.exhibit-switch button {
+  background: none;
+  border: 0;
+  width: 34px;
+  min-height: 40px;
+  padding: 0;
+  color: #f0e7ce;
+  font-size: 20px;
+}
+#exhibit-counter { color: #bac6bd; font: 11px/1 'DM Sans', Arial, sans-serif; }
+.exhibit-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 13px 18px 14px;
+  scrollbar-color: #68716a transparent;
+}
+#resume-title {
+  width: fit-content;
+  margin: 0 0 8px;
+  color: #f4e9cb;
+  font: 400 clamp(25px, 3vw, 36px)/1.08 'Marcellus', Georgia, serif;
+  letter-spacing: -.035em;
+}
+#resume-title:focus { outline: none; }
+#exhibit-subject { margin: 0 0 4px; color: #e5ece7; font-size: 13px; font-weight: 700; }
+#resume-summary, #exhibit-notes, .resume-links, #resume-message {
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+#resume-summary { margin: 0; color: #c5d1ca; }
+#exhibit-demo { margin-top: 10px; }
+#exhibit-demonstrate {
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid #9e8c64;
+  border-radius: 2px;
+  background: #28372f;
+  color: #f5e4ba;
+  font-size: 12px;
+  font-weight: 600;
+}
+#exhibit-result { margin: 6px 0 0; color: #dcdfce; font-size: 12px; line-height: 1.5; }
+#exhibit-result:empty { display: none; }
+#exhibit-notes { margin-top: 8px; }
+#exhibit-notes summary { width: fit-content; padding: 4px 0; color: #ebce96; cursor: pointer; }
+#exhibit-notes summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+#resume-content { margin: 5px 0 0; padding-left: 18px; color: #d1d9d2; }
+#resume-content li + li { margin-top: 4px; }
+.resume-links { display: flex; flex-wrap: wrap; gap: 4px 15px; margin-top: 8px; }
+.resume-links a { padding: 4px 0; color: #efd5a2; text-decoration: underline; text-underline-offset: 3px; }
+.resume-links:empty { display: none; }
+.exhibit-dock footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  border-top: 1px solid #3e4c48;
+}
+.exhibit-dock footer button {
+  border: 0;
+  background: none;
+  padding: 7px 0;
+  min-height: 43px;
+  text-align: left;
+}
+#resume-depart { color: #f0e4c5; font-weight: 700; font-size: 13px; }
+#exhibit-route { color: #becdc6; font-size: 11px; }
+.exhibit-dock button:hover, .exhibit-dock a:hover { color: #ffda8e; }
+.exhibit-dock button:focus-visible { outline-offset: -2px; }
+#resume-message { width: 100%; margin: 0 0 6px; color: #f5c49d; }
+#resume-message:empty { display: none; }
+#flight-app[data-mode="reading"] :is(.flight-header,.flight-hud,.touch-controls,.credits-toggle),
+#flight-app[data-mode="paused"] .flight-hud,
+#flight-app[data-mode="landing"] .destination-guide,
+#flight-app[data-mode="takingOff"] .destination-guide { visibility: hidden; }
+
+@media (max-width: 760px) {
+  .destination-guide { top: 93px; right: 20px; }
+  .exhibit-dock { width: min(370px, 54vw); }
+  .destination-menu { top: 74px; right: 18px; }
+}
+@media (max-width: 550px) {
+  .exhibit-dock {
+    bottom: max(9px, env(safe-area-inset-bottom));
+    left: max(10px, env(safe-area-inset-left));
+    width: calc(100% - 20px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    max-height: 45%;
+  }
+  .exhibit-header, .exhibit-dock footer { padding-inline: 12px; }
+  .exhibit-scroll { padding: 10px 13px; }
+  .flight-location { top: 111px; }
+  .destination-guide { top: 136px; right: auto; left: 18px; max-width: 90%; padding-block: 4px; }
+  .flight-feedback { top: 176px; left: 18px; }
+  .destination-menu { top: 99px; max-height: calc(100% - 112px); right: 12px; }
+  .exhibit-switch button { width: 40px; }
+}
+@media (pointer: coarse) {
+  .landing-action, .cancel-landing { bottom: 34%; }
+  .exhibit-switch button { width: 44px; min-height: 44px; }
+  #exhibit-demonstrate, #exhibit-notes summary, .exhibit-dock footer button, .resume-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  #exhibit-notes summary { display: list-item; align-content: center; }
+}
+@media (max-height: 490px) and (orientation: landscape) {
+  .exhibit-dock { left: 9px; bottom: 7px; width: min(350px, 47vw); max-height: calc(100% - 14px); }
+  .destination-menu { top: 10px; max-height: calc(100% - 20px); }
+  .flight-header { padding-block: 9px; }
+  .destination-guide { top: 60px; }
+  .flight-location { top: 62px; }
+  .landing-action, .cancel-landing { bottom: 20%; }
+}
+/* The landscape stays unobstructed until a visitor selects an object. */
+dialog.resume-panel[data-view="landmark"] {
+  background: linear-gradient(180deg,#030919bc,transparent 27%,transparent 72%,#030919c4);
+}
+#landmark-intro {
+  position:absolute; top:max(5vh,env(safe-area-inset-top)); inset-inline:0;
+  text-align:center; pointer-events:none; text-shadow:0 3px 14px #020717;
+}
+#landmark-section { margin:0 0 6px; text-transform:uppercase; letter-spacing:.32em; font:600 11px 'DM Sans',sans-serif; color:#ffda94; }
+#landmark-title { margin:0; font:400 clamp(28px,4.2vw,62px)/1.15 Marcellus,Georgia,serif; outline:none; }
+#landmark-targets { position:absolute; inset:0; pointer-events:none; }
+#destination-list [data-visited="true"] span::after { content:'  ✓'; color:#ffdb91; }
+.world-target {
+  position:absolute; width:48px; height:48px; padding:0; border:0; pointer-events:auto; background:none;
+  transform:translate(-50%,-50%); color:#ffe7ac; display:grid; place-items:center;
+}
+.world-target::before,.world-target::after {
+  content:''; position:absolute; width:21px; height:21px; transform:rotate(45deg); border:1px solid #ffe2a4;
+  background:#132236b0; box-shadow:0 0 15px #ffbd467a; transition:transform .25s;
+}
+.world-target::after { width:7px; height:7px; background:currentColor; }
+.world-target:is(:hover,:focus-visible)::before { transform:rotate(135deg) scale(1.27); }
+.world-target span {
+  position:absolute; white-space:nowrap; top:100%; border-radius:2px; color:#fff4d8; background:#071425e6;
+  padding:6px 11px; font:500 13px 'DM Sans',sans-serif; opacity:0; transition:opacity .2s; pointer-events:none;
+}
+.world-target:is(:hover,:focus-visible) span { opacity:1; }
+#landing-nav {
+  position:absolute; left:5%; right:5%; bottom:max(5vh,env(safe-area-inset-bottom));
+  display:flex; justify-content:space-between; pointer-events:none;
+}
+#landing-nav button,#show-landmark {
+  background:#071324ab; color:#ffe5a6; padding:12px 18px; border:1px solid #ffdb914f;
+  font:500 14px 'DM Sans',sans-serif; pointer-events:auto;
+}
+#landing-nav button:hover,#show-landmark:hover { background:#263444; }
+#show-landmark { padding:8px 0; text-align:left; border:0; background:transparent; }
+.exhibit-dock { background:linear-gradient(135deg,#0b1729f7,#09202df5); border:1px solid #dcb97565; }
+.exhibit-dock #resume-title { font-size:clamp(22px,2.8vw,34px); }
+#resume-eyebrow { font-size:12px; }
+#resume-summary,#exhibit-notes,.resume-links { font-size:14px; }
+@media(max-width:550px) {
+  #landing-nav button { font-size:12px; padding:12px; }
+  #landmark-intro { top:8%; }
+  #resume-eyebrow { font-size:11px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .world-target::before,.world-target span { transition:none; }
+}

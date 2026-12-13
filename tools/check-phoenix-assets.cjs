@@ -23,12 +23,22 @@ for (const model of [island, phoenix]) {
   assert.match(model.asset.extras.license, /CC-BY-4\.0/);
 }
 const html = fs.readFileSync(path.join(root, 'flight.html'), 'utf8');
-for (const id of ['flight-start', 'flight-pause', 'flight-resume', 'flight-reset', 'view-toggle', 'flight-stick', 'touch-climb', 'touch-descend', 'touch-boost', 'touch-roll-left', 'touch-roll-right', 'touch-loop']) {
+for (const id of ['flight-start', 'flight-pause', 'flight-resume', 'flight-reset', 'view-toggle', 'flight-stick', 'touch-climb', 'touch-descend', 'touch-boost', 'touch-roll-left', 'touch-roll-right', 'touch-loop', 'destinations-toggle', 'destination-list', 'flight-land', 'flight-cancel-landing', 'resume-panel', 'resume-depart']) {
   assert(html.includes(`id="${id}"`), `Flight control exists: ${id}`);
 }
 assert(html.includes('NORBERTO-3D') && html.includes('Stéphane Agullo'));
 assert(html.includes('href="quick.html"'));
-for (const filename of ['phoenix-island.mjs', 'phoenix-flight-core.mjs', 'phoenix-input.mjs', 'phoenix-collision.mjs', 'phoenix-camera.mjs', 'phoenix-model.mjs', 'phoenix-island.css', 'vendor/GLTFLoader.js', 'vendor/BufferGeometryUtils.js']) {
+for (const filename of ['phoenix-island.mjs', 'phoenix-flight-core.mjs', 'phoenix-input.mjs', 'phoenix-collision.mjs', 'phoenix-camera.mjs', 'phoenix-model.mjs', 'phoenix-journey.mjs', 'phoenix-waypoints.mjs', 'phoenix-craft.mjs', 'phoenix-coast.mjs', 'phoenix-peaks.mjs', 'phoenix-yards.mjs', 'phoenix-route.mjs', 'phoenix-exhibits.mjs', 'phoenix-island.css', 'vendor/GLTFLoader.js', 'vendor/BufferGeometryUtils.js']) {
   assert(fs.statSync(path.join(root, filename)).isFile(), `Deployment includes ${filename}`);
+}
+const { sections } = JSON.parse(fs.readFileSync(path.join(root, 'phoenix-resume.json'), 'utf8'));
+assert.deepEqual(sections.map(section => section.id).sort(), ['about', 'contact', 'education', 'experience', 'projects', 'skills']);
+for (const section of sections) {
+  assert(section.title && section.summary && section.cards.length, `Built resume has content for ${section.id}`);
+  for (const { href } of [...section.links, ...section.cards.flatMap(card => card.links)]) {
+    if (!href.startsWith('https:') && !href.startsWith('mailto:')) {
+      assert(fs.statSync(path.join(root, href)).isFile(), `Local exhibit link works: ${href}`);
+    }
+  }
 }
 console.log('Phoenix assets passed: actual embedded models/flight rig, dependencies, controls, fallback resume link, and attribution packaged.');

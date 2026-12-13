@@ -5,6 +5,10 @@ import { createCollisionWorld } from './phoenix-collision.mjs';
 import { createCameraState, updateCameraRig } from './phoenix-camera.mjs';
 import { prepareIsland, createPhoenixVisual } from './phoenix-model.mjs';
 import { readFlightCommands } from './phoenix-input.mjs';
+import { DESTINATIONS, createJourney, nearestDestination, landingAvailability, requestLanding, requestDeparture, updateJourney, cancelLanding, resetJourney } from './phoenix-journey.mjs';
+import { createWaypoints } from './phoenix-waypoints.mjs';
+import { plotRoute, distance } from './phoenix-route.mjs';
+import { createExhibitGuide, STATION_NAMES } from './phoenix-exhibits.mjs';
 
 const $ = id => document.getElementById(id);
 const app = $('flight-app'), canvas = $('flight-canvas');
@@ -24,10 +28,22 @@ const cameraFocus = new THREE.Vector3(0, 28, 0);
 const desiredCamera = new THREE.Vector3(), desiredFocus = new THREE.Vector3();
 const actorRotation = new THREE.Euler(0, 0, 0, 'YXZ');
 const progress = { island: 0, phoenix: 0 };
-const spawn = { position: { x: 64, y: 78, z: 155 }, yaw: Math.atan2(-64, 155) };
+const arrival = DESTINATIONS[0];
+const spawn = { position: { ...arrival.position, y: arrival.position.y + arrival.approachHeight }, yaw: arrival.targetYaw };
 const flight = createFlightState({ ...spawn, worldRadius: 360, maximumAltitude: 180, bodyRadius: 1.2 });
+const journey = createJourney();
+const visited = new Set();
+let selectedDestination = arrival.id;
+let course = [], legOrigin = { ...spawn.position };
+let nextRouteCheck = 0;
+let exhibit = null, cameraSettled = false;
+const pickRay = new THREE.Raycaster();
+const screenPoint = new THREE.Vector2();
+const cameraAnchor = new THREE.Vector3();
+const returnEye = new THREE.Vector3(), returnFocus = new THREE.Vector3();
+let resumeSections = new Map();
 const chase = createCameraState(flight);
-let renderer, phoenix, collision, started = false, paused = false, overview = false;
+let renderer, phoenix, collision, waypoints, started = false, paused = false, overview = false;
 let loaded = false, hidden = document.hidden, previousTime = null, frame = 0, frames = 0, hudClock = 0;
 let introClock = 0, failed = false, pointerOrigin = null;
 let steeringPointerId = null;
@@ -37,14 +53,16 @@ const islandView = { angle: Math.atan2(245, 280), elevation: .4, distance: 400 }
 const islandOrbit = { ...islandView };
 
 // Baked island textures carry the original art direction. Light the bird gently.
-scene.add(new THREE.HemisphereLight('#cfddff', '#18384e', .65));
+scene.add(new THREE.HemisphereLight('#d4e2ff', '#725343', 1.12));
+const lantern = new THREE.PointLight('#ffbc65', 76, 24, 2);
+scene.add(lantern);
 const moon = new THREE.DirectionalLight('#b5d6ff', 1.25);
 moon.position.set(-140, 260, 100); scene.add(moon);
-const warm = new THREE.DirectionalLight('#ffc782', .5);
+const warm = new THREE.DirectionalLight('#ffd59a', 1.06);
 warm.position.set(100, 40, -90); scene.add(warm);
 
 function clearInput() {
-  keys.clear(); pointer.turn = 0; pointer.climb = 0; pointer.forward = 0; pointer.vertical = 0; pointer.boost = false; pointer.stop = false;
+  keys.clear(); pointer.turn = 0; pointer.climb = 0; pointer.forward = 0; pointer.vertical = 0; pointer.boost = false;
   pointer.active = false; pointerOrigin = null; steeringPointerId = null; heldTouch.clear();
   $('flight-stick').querySelector('span').style.transform = '';
 }
@@ -64,6 +82,45 @@ function updateActor() {
 }
 
 function updateCamera(dt, snap = false) {
+  if (journey.phase === 'reading' && exhibit) {
+    const wide = guide.index < 0;
+    const width = Math.max(1, canvas.clientWidth), height = Math.max(1, canvas.clientHeight);
+    const narrow = width <= 550 && height > 490;
+    const blend = reduced.matches || snap ? 1 : 1 - Math.exp(-5 * dt);
+    desiredFocus.copy(exhibit.aim || exhibit.position);
+    desiredCamera.copy(exhibit.cameraPosition);
+    let fov = wide ? 48 : narrow ? 61 : 47;
+    if (wide && camera.aspect < 1.26) {
+      // A longer arm would back through the trees behind the shipyard.
+      const scale = Math.min(1.45, 1.26 / camera.aspect);
+      desiredCamera.sub(desiredFocus).multiplyScalar(scale).add(desiredFocus);
+      const distance = desiredCamera.distanceTo(desiredFocus);
+      fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(11.6 / (distance * camera.aspect))), 48, 84);
+    }
+    camera.fov += (fov - camera.fov) * blend;
+    const shiftX = wide || narrow ? 0 : width < 760 ? -.216 : -.15;
+    const shiftY = wide ? -.025 : narrow ? .19 : .05;
+    const fromX = camera.view?.enabled ? camera.view.offsetX : 0;
+    const fromY = camera.view?.enabled ? camera.view.offsetY : 0;
+    camera.setViewOffset(width, height, THREE.MathUtils.lerp(fromX, width * shiftX, blend),
+      THREE.MathUtils.lerp(fromY, height * shiftY, blend), width, height);
+    cameraPosition.lerp(desiredCamera, blend);
+    cameraFocus.lerp(desiredFocus, blend);
+    cameraAnchor.copy(flight.position); cameraAnchor.y += 3;
+    camera.position.copy(collision.clipCamera(cameraAnchor, cameraPosition, .25).position);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(cameraFocus);
+    camera.updateMatrixWorld();
+    if (wide && !cameraSettled) {
+      guide.positionTargets(waypoints.getExhibits(journey.sectionId).map(item => {
+        const ndc = item.aim.clone().project(camera);
+        return { x: THREE.MathUtils.clamp(50 + 50 * ndc.x, 10, 90), y: THREE.MathUtils.clamp(50 - 50 * ndc.y, 26, 74) };
+      }));
+    }
+    cameraSettled = cameraPosition.distanceToSquared(desiredCamera) < .0001 && cameraFocus.distanceToSquared(desiredFocus) < .0001;
+    return;
+  }
+  if (camera.view?.enabled) camera.clearViewOffset();
   if (!started || overview) {
     const drift = !started && !reduced.matches ? Math.sin(introClock * .04) * .045 : 0;
     const fit = Math.max(1, .85 / camera.aspect);
@@ -73,7 +130,15 @@ function updateCamera(dt, snap = false) {
     desiredFocus.set(0, 28, 0);
   } else {
     updateCameraRig(chase, flight, dt, { aspect: camera.aspect, collision: collision?.clipCamera }, snap);
-    cameraPosition.copy(chase.position); cameraFocus.copy(chase.focus);
+    if (journey.phase === 'takingOff' && !reduced.matches) {
+      const t = THREE.MathUtils.smoothstep(journey.progress, 0, 1);
+      cameraPosition.copy(returnEye).lerp(chase.position, t);
+      cameraFocus.copy(returnFocus).lerp(chase.focus, t);
+      cameraAnchor.copy(flight.position); cameraAnchor.y += .4;
+      cameraPosition.copy(collision.clipCamera(cameraAnchor, cameraPosition, .25).position);
+    } else {
+      cameraPosition.copy(chase.position); cameraFocus.copy(chase.focus);
+    }
     camera.up.copy(chase.up); camera.fov = chase.fov;
     camera.position.copy(cameraPosition); camera.lookAt(cameraFocus); camera.updateProjectionMatrix();
     return;
@@ -81,8 +146,7 @@ function updateCamera(dt, snap = false) {
   // Damp orbit coordinates instead of cutting a chord through the island.
   cameraPosition.copy(desiredCamera); cameraFocus.copy(desiredFocus);
   camera.position.copy(cameraPosition); camera.lookAt(cameraFocus);
-  const targetFov = started && !overview ? 57 + Math.max(0, flight.speed - 17) * .38 : 57;
-  camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 2.5, dt);
+  camera.fov = THREE.MathUtils.damp(camera.fov, 57, 2.5, dt);
   camera.updateProjectionMatrix();
 }
 
@@ -90,7 +154,7 @@ function updateHUD() {
   const radius = Math.hypot(flight.position.x, flight.position.z);
   $('flight-location').textContent = radius < 125 ? 'Above the island' : radius < 200 ? 'Along the coast' : 'Over open water';
   const commands = readInput();
-  $('flight-state').textContent = overview ? 'Drag / arrows to orbit · scroll to zoom' : flight.trick ? (flight.trick.name === 'loop' ? 'Looping' : 'Rolling') : flight.blocked ? 'Obstacle · choose another direction' : flight.actualSpeed < .05 ? 'Hovering · waiting for your command' : commands.climb > 0 ? 'Ascending' : commands.climb < 0 ? 'Descending' : commands.forward < 0 ? 'Moving backward' : commands.strafe ? 'Moving sideways' : 'Moving forward';
+  $('flight-state').textContent = flightStatus(commands);
   $('speed-value').textContent = Math.round(flight.actualSpeed ?? flight.speed);
   $('height-value').textContent = Math.round(flight.position.y);
   canvas.dataset.x = flight.position.x.toFixed(2); canvas.dataset.y = flight.position.y.toFixed(2); canvas.dataset.z = flight.position.z.toFixed(2);
@@ -106,14 +170,175 @@ function updateHUD() {
   canvas.dataset.blocked = String(flight.blocked);
   canvas.dataset.cameraY = camera.position.y.toFixed(2);
   canvas.dataset.vx = flight.velocity.x.toFixed(3); canvas.dataset.vy = flight.velocity.y.toFixed(3); canvas.dataset.vz = flight.velocity.z.toFixed(3);
+  canvas.dataset.journey = journey.phase;
+  canvas.dataset.destination = journey.destination?.id || '';
+  canvas.dataset.visited = [...visited].join(',');
+  updateCourse();
+  const nearby = landingAvailability(journey, flight);
+  const showLanding = journey.phase === 'flying' && !paused && !overview && nearby.horizontalDistance < 24 && Math.abs(nearby.verticalDistance) < 30;
+  $('landing-action').hidden = !showLanding;
+  $('flight-land').disabled = !nearby.canLand;
+  $('flight-land').textContent = nearby.destination ? `Land at ${STATION_NAMES[nearby.destination.id]}` : 'Land';
+  $('landing-hint').textContent = nearby.canLand ? 'Enter to land · release to hover' : nearby.reason;
+  $('flight-cancel-landing').hidden = paused || journey.phase !== 'landing';
   if (performance.now() > feedbackUntil) $('flight-feedback').textContent = '';
 }
 
+function redrawCourse() {
+  legOrigin = { ...flight.position };
+  waypoints.setRoute(course.length && journey.phase === 'flying' ? [legOrigin, ...course] : []);
+}
+
+function chartCourse() {
+  course = selectedDestination ? plotRoute(flight.position, selectedDestination, collision.clipCamera) : [];
+  nextRouteCheck = performance.now() + 1500;
+  redrawCourse();
+}
+
+function updateCourse() {
+  if (!waypoints || !started || journey.phase !== 'flying') return;
+  $('guide-direction').parentElement.hidden = !selectedDestination;
+  if (!selectedDestination) return;
+  let point = course[0];
+  if (course.length > 1 && distance(flight.position, point) < 9 && !collision.clipCamera(flight.position, course[1], 1.2).hit) {
+    course.shift(); redrawCourse(); point = course[0];
+  }
+  // A pilot who leaves the trail can pick it up again from open air.
+  if (!paused && performance.now() >= nextRouteCheck) {
+    nextRouteCheck = performance.now() + 1500;
+    if (!point || distance(legOrigin, flight.position) + distance(flight.position, point) > distance(legOrigin, point) + 35) {
+      chartCourse(); point = course[0];
+    }
+  }
+  $('guide-name').textContent = STATION_NAMES[selectedDestination];
+  $('guide-direction').hidden = !point;
+  if (!point) {
+    $('guide-distance').textContent = 'Move into open sky to pick up the trail.';
+    return;
+  }
+  const dx = point.x - flight.position.x, dz = point.z - flight.position.z;
+  const bearing = Math.atan2(dx, -dz) - flight.yaw;
+  $('guide-direction').style.transform = `rotate(${bearing}rad)`;
+  const rise = Math.round(point.y - flight.position.y);
+  const elevation = Math.abs(rise) > 4 ? ` · ${rise > 0 ? 'climb' : 'descend'} ${Math.abs(rise)}` : '';
+  $('guide-distance').textContent = `${point.name} · ${Math.round(distance(flight.position, point))} away${elevation}`;
+}
+
+function flightStatus(commands) {
+  if (journey.phase === 'landing') return `Landing at ${journey.destination.name}`;
+  if (journey.phase === 'reading') return `Exploring ${journey.destination.name}`;
+  if (journey.phase === 'takingOff') return 'Taking flight';
+  if (overview) return 'Drag / arrows to orbit · scroll to zoom';
+  if (flight.trick) return flight.trick.name === 'loop' ? 'Looping' : 'Rolling';
+  if (flight.blocked) return 'Obstacle · choose another direction';
+  if (flight.actualSpeed < .05) return 'Hovering · waiting for your command';
+  if (commands.climb) return commands.climb > 0 ? 'Ascending' : 'Descending';
+  if (commands.strafe) return 'Moving sideways';
+  return commands.forward < 0 ? 'Moving backward' : 'Moving forward';
+}
+
+function feedback(message) {
+  $('flight-feedback').textContent = message;
+  feedbackUntil = performance.now() + 4000;
+}
+
+function showDestinations(visible) {
+  clearInput();
+  $('destination-menu').hidden = !visible;
+  $('destinations-toggle').setAttribute('aria-expanded', String(visible));
+  if (!visible && started && !paused) canvas.focus({ preventScroll: true });
+}
+
+function selectDestination(destination) {
+  selectedDestination = destination?.id ?? null;
+  for (const button of $('destination-list').querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.destination === selectedDestination));
+  }
+  showDestinations(false);
+  if (journey.phase === 'flying') chartCourse();
+  updateHUD();
+}
+
+function makeText(tag, text) {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  return element;
+}
+
+const guide = createExhibitGuide({
+  onInspect(id, index) {
+    exhibit = index < 0 ? waypoints.getView(id) : waypoints.getExhibits(id)[index];
+    waypoints.focusExhibit(id, index);
+    cameraSettled = false; wake();
+  },
+  onPick(clientX, clientY) {
+    if (journey.phase !== 'reading') return;
+    const rect = canvas.getBoundingClientRect();
+    screenPoint.set((clientX - rect.left) / rect.width * 2 - 1, 1 - (clientY - rect.top) / rect.height * 2);
+    pickRay.setFromCamera(screenPoint, camera);
+    const index = waypoints.pickExhibit(pickRay, journey.sectionId);
+    if (index >= 0) guide.inspect(index);
+  },
+  onNextStop: leaveResume,
+  onDepart: () => leaveResume(),
+  onDemonstrate(id, index) {
+    waypoints.setDemonstration(id, index, true);
+    wake();
+  },
+});
+
+function openResume() {
+  const section = resumeSections.get(journey.sectionId);
+  visited.add(section.id);
+  $('destination-list').querySelector(`[data-destination="${section.id}"]`).dataset.visited = 'true';
+  clearInput(); app.dataset.mode = 'reading';
+  const index = DESTINATIONS.indexOf(journey.destination);
+  const remaining = [...DESTINATIONS.slice(index + 1), ...DESTINATIONS.slice(0, index)];
+  guide.open(journey.destination, section, remaining.find(stop => !visited.has(stop.id)));
+}
+
+function applyJourneyPose() {
+  if (!journey.pose) return;
+  Object.assign(flight.position, journey.pose.position);
+  flight.yaw = journey.pose.yaw; flight.pitch = journey.pose.pitch; flight.bank = journey.pose.bank;
+  flight.speed = 0; flight.actualSpeed = 0; flight.turnRate = 0;
+  flight.trick = null; flight.trickPitch = 0; flight.trickRoll = 0;
+  Object.assign(flight.commandVelocity, { forward: 0, strafe: 0, climb: 0 });
+  Object.assign(flight.velocity, { x: 0, y: 0, z: 0 });
+}
+
+function land() {
+  if (!started || paused || overview || journey.phase !== 'flying') return;
+  if (!requestLanding(journey, flight, undefined, { resolveMotion: collision.constrainMotion })) {
+    feedback(journey.lastError); canvas.focus({ preventScroll: true }); return;
+  }
+  clearInput(); showDestinations(false); showCredits(false);
+  selectDestination(journey.destination);
+  waypoints.setRoute([]);
+  applyJourneyPose(); app.dataset.mode = 'landing'; updateHUD(); wake();
+}
+
+function leaveResume(nextStop) {
+  if (!requestDeparture(journey, flight, { resolveMotion: collision.constrainMotion })) {
+    $('resume-message').textContent = journey.lastError; return;
+  }
+  returnEye.copy(camera.position); returnFocus.copy(cameraFocus);
+  exhibit = null; waypoints.focusExhibit(null);
+  selectDestination(nextStop);
+  $('resume-panel').close(); clearInput();
+  app.dataset.mode = 'takingOff'; canvas.focus({ preventScroll: true }); wake();
+}
+
+function cancelApproach() {
+  if (!cancelLanding(journey)) return;
+  applyJourneyPose(); clearInput(); app.dataset.mode = 'flying'; chartCourse(); updateHUD();
+  canvas.focus({ preventScroll: true });
+}
+
 function trick(type) {
-  if (!started || paused || overview) return;
+  if (!started || paused || overview || journey.phase !== 'flying') return;
   if (!requestTrick(flight, type)) {
-    $('flight-feedback').textContent = flight.trickRejectedReason || 'Find some open sky before trying that maneuver.';
-    feedbackUntil = performance.now() + 4000;
+    feedback(flight.trickRejectedReason || 'Find some open sky before trying that maneuver.');
   }
   canvas.focus({ preventScroll: true });
 }
@@ -127,13 +352,27 @@ function loop(now) {
   if (hidden || failed || !renderer) { previousTime = null; return; }
   const elapsed = previousTime === null ? 0 : (now - previousTime) / 1000;
   if (elapsed > 0) frameMilliseconds = THREE.MathUtils.lerp(frameMilliseconds, elapsed * 1000, .15);
-  const dt = Math.min(elapsed, .05);
+  const dt = Math.min(elapsed, .2);
   previousTime = now;
   if (loaded) {
     if (started && !paused) {
-      stepFlight(flight, readInput(), dt);
+      if (journey.phase === 'flying') stepFlight(flight, readInput(), dt);
+      else if (journey.phase !== 'reading') {
+        const previousPhase = journey.phase;
+        updateJourney(journey, flight, dt, { resolveMotion: collision.constrainMotion });
+        applyJourneyPose();
+        if (journey.phase === 'reading' && previousPhase === 'landing') openResume();
+        if (journey.phase === 'flying' && previousPhase !== 'flying') {
+          clearInput(); chartCourse();
+          app.dataset.mode = 'flying';
+          if (journey.lastError) feedback(journey.lastError);
+        }
+      }
       updateActor();
-      phoenix.update(dt, flight.speed);
+      const nearPad = !journey.destination && nearestDestination(flight.position);
+      const destination = journey.destination || (nearPad.horizontalDistance < nearPad.destination.radius && nearPad.verticalDistance >= -.25 && nearPad.destination);
+      const grounded = destination ? THREE.MathUtils.clamp((5 - (flight.position.y - destination.position.y)) / (5 - destination.landingHeight), 0, 1) : 0;
+      if (journey.phase !== 'reading' || !cameraSettled) phoenix.update(dt, flight.speed, grounded, destination?.landingHeight);
     } else if (!started && !reduced.matches) {
       introClock += dt; phoenix.update(dt * .75);
     }
@@ -141,8 +380,14 @@ function loop(now) {
     hudClock += dt;
     if (hudClock >= .1) { updateHUD(); hudClock = 0; }
   }
+  if (loaded && !paused) {
+    waypoints.animate(dt, flight.position, reduced.matches);
+    const nearest = journey.destination || nearestDestination(flight.position).destination;
+    lantern.position.copy(waypoints.getView(nearest.id).position);
+    lantern.position.y += 2;
+  }
   renderer.render(scene, camera); frames++;
-  if (!paused && !(loaded && !started && reduced.matches)) frame = requestAnimationFrame(loop);
+  if (!frame && !paused && (journey.phase !== 'reading' || !cameraSettled || !reduced.matches) && !(loaded && !started && reduced.matches)) frame = requestAnimationFrame(loop);
 }
 
 function wake() {
@@ -152,6 +397,7 @@ function wake() {
 
 function resize() {
   if (!renderer) return;
+  cameraSettled = false;
   const { width, height } = app.getBoundingClientRect();
   camera.aspect = width / Math.max(height, 1); camera.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, coarse.matches ? 1 : 1.25));
@@ -159,25 +405,32 @@ function resize() {
 }
 
 function pause(value) {
-  if (!started || failed) return;
+  if (!started || failed || journey.phase === 'reading') return;
   paused = value; clearInput();
   $('pause-panel').hidden = !paused;
   $('flight-pause').textContent = paused ? 'Resume' : 'Pause';
   $('flight-pause').setAttribute('aria-pressed', String(paused));
-  app.dataset.mode = paused ? 'paused' : 'flying';
+  app.dataset.mode = paused ? 'paused' : journey.phase;
   updateHUD(); wake();
   if (paused) $('flight-resume').focus();
   else canvas.focus({ preventScroll: true });
 }
 
 function reset() {
+  if ($('resume-panel').open) $('resume-panel').close();
+  resetJourney(journey); showDestinations(false); showCredits(false);
+  exhibit = null; waypoints.focusExhibit(null);
+  if (overview) toggleView();
   resetFlight(flight); clearInput();
+  app.dataset.mode = 'flying';
   updateActor(); phoenix.reset();
+  selectDestination(arrival);
   updateCamera(0, true); updateHUD(); previousTime = null;
   if (paused) pause(false); else { wake(); canvas.focus({ preventScroll: true }); }
 }
 
 function toggleView() {
+  if (journey.phase !== 'flying') return;
   overview = !overview; clearInput();
   $('view-toggle').textContent = overview ? 'Follow phoenix' : 'Island view';
   $('view-toggle').setAttribute('aria-pressed', String(overview));
@@ -190,6 +443,10 @@ function toggleView() {
 function fail(error) {
   console.error('Phoenix flight could not start.', error);
   failed = true; cancelAnimationFrame(frame); clearInput();
+  if ($('resume-panel').open) $('resume-panel').close();
+  $('pause-panel').hidden = true;
+  $('destination-menu').hidden = true;
+  $('flight-credits').hidden = true;
   app.dataset.status = 'error'; $('flight-intro').hidden = true;
   $('flight-error').hidden = false;
   $('error-detail').textContent = error?.message?.includes('WebGL') ? 'This browser could not start 3D graphics. The complete résumé is still available.' : 'A world asset could not load. Please reload, or open the quick résumé.';
@@ -198,18 +455,34 @@ function fail(error) {
 async function initialize() {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', alpha: false });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .95;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.09;
   camera.position.copy(cameraPosition); camera.lookAt(cameraFocus);
   new ResizeObserver(resize).observe(app);
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); fail(new Error('WebGL context lost')); });
   const loader = new GLTFLoader();
-  const [islandAsset, birdAsset] = await Promise.all([
+  const [islandAsset, birdAsset, resume] = await Promise.all([
     loader.loadAsync(new URL('./media/phoenix-island/island.glb', import.meta.url).href, e => updateLoading('island', e)),
     loader.loadAsync(new URL('./media/phoenix-island/phoenix.glb', import.meta.url).href, e => updateLoading('phoenix', e)),
+    fetch(new URL('./phoenix-resume.json', import.meta.url), {cache: 'no-cache'}).then(response => {
+      if (!response.ok) throw new Error('The resume content could not load.');
+      return response.json();
+    }),
   ]);
-  const { root: islandRoot, solid } = prepareIsland(islandAsset);
+  const { root: islandRoot, solid } = prepareIsland(islandAsset, DESTINATIONS);
   scene.add(islandRoot);
-  collision = createCollisionWorld(solid);
+  waypoints = createWaypoints(DESTINATIONS); scene.add(waypoints.group);
+  collision = createCollisionWorld([...solid, ...waypoints.colliders]);
+  resumeSections = new Map(resume.sections.map(section => [section.id, section]));
+  for (const destination of DESTINATIONS) {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button'; button.dataset.destination = destination.id;
+    button.setAttribute('aria-pressed', String(destination.id === selectedDestination));
+    if (!resumeSections.has(destination.id)) throw new Error('Missing island résumé section: ' + destination.id);
+    button.append(makeText('span', STATION_NAMES[destination.id]), makeText('small', `${destination.name} · ${destination.landmark}`));
+    button.addEventListener('click', () => selectDestination(destination));
+    item.append(button); $('destination-list').append(item);
+  }
   flight.config.resolveMotion = collision.constrainMotion;
   resetFlight(flight);
   phoenix = createPhoenixVisual(birdAsset); actor.add(phoenix.group);
@@ -230,28 +503,50 @@ $('flight-start').addEventListener('click', () => {
   started = true; paused = false; overview = false; app.dataset.mode = 'flying';
   $('flight-intro').hidden = true; $('flight-hud').hidden = false;
   $('flight-pause').hidden = false; $('view-toggle').hidden = false;
+  $('destinations-toggle').hidden = false;
   $('touch-controls').hidden = !coarse.matches;
-  canvas.dataset.camera = 'follow'; clearInput(); previousTime = null;
+  canvas.dataset.camera = 'follow'; clearInput(); previousTime = null; chartCourse(); updateCamera(0, true); updateHUD();
   canvas.focus({ preventScroll: true }); wake();
 });
 $('flight-pause').addEventListener('click', () => pause(!paused));
 $('flight-resume').addEventListener('click', () => pause(false));
 $('flight-reset').addEventListener('click', reset);
 $('view-toggle').addEventListener('click', toggleView);
+$('destinations-toggle').addEventListener('click', () => showDestinations($('destination-menu').hidden));
+$('destinations-close').addEventListener('click', () => showDestinations(false));
+$('flight-land').addEventListener('click', land);
+$('flight-cancel-landing').addEventListener('click', cancelApproach);
+$('resume-depart').addEventListener('click', () => leaveResume());
+$('resume-panel').addEventListener('cancel', event => {
+  event.preventDefault();
+  if (guide.index >= 0) guide.showLandmark();
+  else leaveResume();
+});
 for (const [id, type] of [['touch-roll-left','rollLeft'], ['touch-roll-right','rollRight'], ['touch-loop','loop']]) $(id).addEventListener('click', () => trick(type));
-$('credits-toggle').addEventListener('click', () => {
-  const visible = $('flight-credits').hidden;
-  $('flight-credits').hidden = !visible; $('credits-toggle').setAttribute('aria-expanded', String(visible));
-});
-$('credits-close').addEventListener('click', () => {
-  $('flight-credits').hidden = true; $('credits-toggle').setAttribute('aria-expanded', 'false');
-  if (started && !paused) canvas.focus({ preventScroll: true });
-});
+function showCredits(visible) {
+  clearInput();
+  $('flight-credits').hidden = !visible;
+  $('credits-toggle').setAttribute('aria-expanded', String(visible));
+  if (!visible && started && !paused) canvas.focus({ preventScroll: true });
+}
+$('credits-toggle').addEventListener('click', () => showCredits($('flight-credits').hidden));
+$('credits-close').addEventListener('click', () => showCredits(false));
 
 window.addEventListener('keydown', event => {
   if (!started || event.ctrlKey || event.metaKey || event.altKey) return;
+  if ($('resume-panel').open) return;
+  if (event.code === 'Escape' && !$('destination-menu').hidden) {
+    showDestinations(false); event.preventDefault(); return;
+  }
+  if (event.code === 'Escape' && !$('flight-credits').hidden) {
+    showCredits(false); event.preventDefault(); return;
+  }
+  if (!paused && journey.phase === 'landing' && ['KeyX','Escape'].includes(event.code)) {
+    event.preventDefault(); cancelApproach(); return;
+  }
   if (event.code === 'Escape' || event.code === 'KeyP') { if (!event.repeat) pause(!paused); event.preventDefault(); return; }
   if (event.target instanceof Element && event.target.closest('button,a,aside')) return;
+  if (!$('destination-menu').hidden || !$('flight-credits').hidden) return;
   if (overview && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.code)) {
     event.preventDefault();
     islandView.angle += event.code === 'ArrowRight' ? .14 : event.code === 'ArrowLeft' ? -.14 : 0;
@@ -260,6 +555,8 @@ window.addEventListener('keydown', event => {
     return;
   }
   if (paused) return;
+  if (journey.phase !== 'flying') return;
+  if (event.code === 'Enter' && !event.repeat) { event.preventDefault(); land(); return; }
   if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyC','KeyX','KeyW','KeyA','KeyS','KeyD','ShiftLeft','ShiftRight'].includes(event.code)) {
     keys.add(event.code); event.preventDefault();
   }
@@ -278,7 +575,7 @@ document.addEventListener('visibilitychange', () => {
 
 function bindSteering(element, isStick = false) {
   element.addEventListener('pointerdown', event => {
-    if (!started || paused && !overview || event.button > 0 || steeringPointerId !== null) return;
+    if (!started || journey.phase !== 'flying' || paused && !overview || event.button > 0 || steeringPointerId !== null) return;
     steeringPointerId = event.pointerId;
     pointer.active = true; pointerOrigin = { x: event.clientX, y: event.clientY, angle: islandView.angle, elevation: islandView.elevation };
     element.setPointerCapture(event.pointerId);
@@ -323,7 +620,7 @@ function updateTouchActions() {
 function holdButton(id, action) {
   const button = $(id);
   button.addEventListener('pointerdown', e => {
-    if (!started || paused) return;
+    if (!started || paused || overview || journey.phase !== 'flying') return;
     e.preventDefault(); button.setPointerCapture(e.pointerId);
     heldTouch.set(e.pointerId, action); updateTouchActions();
   });
