@@ -208,7 +208,7 @@ export function createWaypoints(destinations) {
     }
     fireflies.setAttribute('position',new THREE.BufferAttribute(dots,3));
     const dust = new THREE.Points(fireflies,new THREE.PointsMaterial({
-      map:halo,color:'#ffd982',size:.24,opacity:.84,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+      map:halo,color:'#ffd982',size:.36,opacity:.84,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
     }));
     landing.add(dust);
     stations.set(id,{landing,view,shadow,ripple,dust,exhibits,animate,animateApproach});
@@ -272,8 +272,8 @@ export function createWaypoints(destinations) {
           station.ripple.material.opacity = Math.sin(wave*Math.PI)*.94;
         }
         if (!close && !active) continue;
-        station.dust.position.y = Math.sin(time*.61)*.44;
-        station.dust.rotation.y = Math.sin(time*.25)*.15;
+        station.dust.position.y = Math.sin(time*.78)*.54;
+        station.dust.rotation.y = Math.sin(time*.47)*.21;
         station.animateApproach(time);
         station.animate(time,active?selectedIndex:-1,active?demo:-1);
       }

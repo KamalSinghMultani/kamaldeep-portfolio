@@ -15,6 +15,9 @@ const $ = id => document.getElementById(id);
 const app = $('flight-app'), canvas = $('flight-canvas');
 const coarse = matchMedia('(pointer: coarse)');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+// The intro follows the OS. Like Play in the tour, Take flight explicitly
+// starts the scene. A low-motion flight remains available alongside it.
+let quiet = reduced.matches;
 const keys = new Set();
 const pointer = { turn: 0, climb: 0, forward: 0, boost: false, vertical: 0, active: false };
 const heldTouch = new Map();
@@ -45,7 +48,7 @@ const screenPoint = new THREE.Vector2();
 const cameraAnchor = new THREE.Vector3();
 const returnEye = new THREE.Vector3(), returnFocus = new THREE.Vector3();
 let resumeSections = new Map();
-const chase = createCameraState(flight);
+const chase = createCameraState(flight, {distance:16.8, height:3.8, lookAhead:9, focusHeight:.6, fov:49});
 let renderer, phoenix, collision, waypoints, started = false, paused = false, overview = false;
 let loaded = false, hidden = document.hidden, previousTime = null, frame = 0, frames = 0, hudClock = 0;
 let introClock = 0, failed = false, pointerOrigin = null;
@@ -89,7 +92,7 @@ function updateCamera(dt, snap = false) {
     const wide = guide.index < 0;
     const width = Math.max(1, canvas.clientWidth), height = Math.max(1, canvas.clientHeight);
     const narrow = width <= 550 && height > 490;
-    const blend = reduced.matches || snap ? 1 : 1 - Math.exp(-5 * dt);
+    const blend = quiet || snap ? 1 : 1 - Math.exp(-5 * dt);
     desiredFocus.copy(exhibit.aim || exhibit.position);
     desiredCamera.copy(exhibit.cameraPosition);
     let fov = wide ? 48 : narrow ? 61 : 47;
@@ -102,7 +105,7 @@ function updateCamera(dt, snap = false) {
     }
     camera.fov += (fov - camera.fov) * blend;
     const shiftX = wide || narrow ? 0 : width < 760 ? -.216 : -.15;
-    const shiftY = wide ? -.025 : narrow ? .19 : .05;
+    const shiftY = wide ? .035 : narrow ? .19 : .05;
     const fromX = camera.view?.enabled ? camera.view.offsetX : 0;
     const fromY = camera.view?.enabled ? camera.view.offsetY : 0;
     camera.setViewOffset(width, height, THREE.MathUtils.lerp(fromX, width * shiftX, blend),
@@ -120,12 +123,14 @@ function updateCamera(dt, snap = false) {
         return { x: THREE.MathUtils.clamp(50 + 50 * ndc.x, 10, 90), y: THREE.MathUtils.clamp(50 - 50 * ndc.y, 26, 74) };
       }));
     }
-    cameraSettled = cameraPosition.distanceToSquared(desiredCamera) < .0001 && cameraFocus.distanceToSquared(desiredFocus) < .0001;
+    cameraSettled = cameraPosition.distanceToSquared(desiredCamera) < .0001 &&
+      cameraFocus.distanceToSquared(desiredFocus) < .0001 && Math.abs(camera.fov-fov) < .01 &&
+      Math.abs(camera.view.offsetX-width*shiftX) < .1 && Math.abs(camera.view.offsetY-height*shiftY) < .1;
     return;
   }
   if (camera.view?.enabled) camera.clearViewOffset();
   if (!started || overview) {
-    const drift = !started && !reduced.matches ? Math.sin(introClock * .04) * .045 : 0;
+    const drift = !started && !quiet ? Math.sin(introClock * .04) * .045 : 0;
     const fit = Math.max(1, .85 / camera.aspect);
     for (const key of ['angle', 'elevation', 'distance']) islandOrbit[key] = snap ? islandView[key] : THREE.MathUtils.damp(islandOrbit[key], islandView[key], 6, dt);
     const distance = islandOrbit.distance * fit, angle = islandOrbit.angle + drift;
@@ -133,14 +138,23 @@ function updateCamera(dt, snap = false) {
     desiredFocus.set(0, 28, 0);
   } else {
     updateCameraRig(chase, flight, dt, { aspect: camera.aspect, collision: collision?.clipCamera }, snap);
-    if (journey.phase === 'takingOff' && !reduced.matches) {
+    if (journey.phase === 'landing' && !quiet) {
+      // Settle into the landmark framing during the descent, before the
+      // exhibit opens. Keep the pilot in view when crossing an overhang.
+      const view = waypoints.getView(journey.destination.id);
+      const t = THREE.MathUtils.smoothstep(journey.progress, .38, 1);
+      cameraPosition.copy(chase.position).lerp(view.cameraPosition,t);
+      cameraFocus.copy(chase.focus).lerp(view.position,t);
+    } else if (journey.phase === 'takingOff' && !quiet) {
       const t = THREE.MathUtils.smoothstep(journey.progress, 0, 1);
       cameraPosition.copy(returnEye).lerp(chase.position, t);
       cameraFocus.copy(returnFocus).lerp(chase.focus, t);
-      cameraAnchor.copy(flight.position); cameraAnchor.y += .4;
-      cameraPosition.copy(collision.clipCamera(cameraAnchor, cameraPosition, .25).position);
     } else {
       cameraPosition.copy(chase.position); cameraFocus.copy(chase.focus);
+    }
+    if (journey.destination && !quiet) {
+      cameraAnchor.copy(flight.position); cameraAnchor.y += .4;
+      cameraPosition.copy(collision.clipCamera(cameraAnchor,cameraPosition,.25).position);
     }
     camera.up.copy(chase.up); camera.fov = chase.fov;
     camera.position.copy(cameraPosition); camera.lookAt(cameraFocus); camera.updateProjectionMatrix();
@@ -298,6 +312,7 @@ function openResume() {
   const index = DESTINATIONS.indexOf(journey.destination);
   const remaining = [...DESTINATIONS.slice(index + 1), ...DESTINATIONS.slice(0, index)];
   guide.open(journey.destination, section, remaining.find(stop => !visited.has(stop.id)));
+  updateHUD();
 }
 
 function applyJourneyPose() {
@@ -378,25 +393,28 @@ function loop(now) {
         }
       }
       updateActor();
-      const nearPad = !journey.destination && nearestDestination(flight.position);
-      const destination = journey.destination || (nearPad.horizontalDistance < nearPad.destination.radius && nearPad.verticalDistance >= -.25 && nearPad.destination);
-      const grounded = destination ? THREE.MathUtils.clamp((5 - (flight.position.y - destination.position.y)) / (5 - destination.landingHeight), 0, 1) : 0;
-      if (journey.phase !== 'reading' || !cameraSettled) phoenix.update(dt, flight.speed, grounded, destination?.landingHeight);
-    } else if (!started && !reduced.matches) {
+      // Passing low over the court is still flight. Only fold the wings
+      // during an actual landing, and keep the skeleton alive on the perch.
+      const destination = journey.destination;
+      const grounded = destination ? 1 - THREE.MathUtils.smoothstep(
+        flight.position.y - destination.position.y, destination.landingHeight, 5.5) : 0;
+      phoenix.update(dt, flight.speed, grounded, destination?.landingHeight, quiet);
+    } else if (!started && !quiet) {
       introClock += dt; phoenix.update(dt * .75);
     }
-    if (!paused) updateCamera(dt);
+    if (!paused && (journey.phase !== 'reading' || !cameraSettled)) updateCamera(dt);
     hudClock += dt;
-    if (hudClock >= .1) { updateHUD(); hudClock = 0; }
+    if (hudClock >= .1 && journey.phase !== 'reading') { updateHUD(); hudClock = 0; }
   }
   if (loaded && !paused) {
-    waypoints.animate(dt, flight.position, reduced.matches);
+    waypoints.animate(dt, flight.position, quiet);
     const nearest = journey.destination || nearestDestination(flight.position).destination;
     lantern.position.copy(waypoints.getView(nearest.id).position);
     lantern.position.y += 2;
   }
   renderer.render(scene, camera); frames++;
-  if (!frame && !paused && (journey.phase !== 'reading' || !cameraSettled || !reduced.matches) && !(loaded && !started && reduced.matches)) frame = requestAnimationFrame(loop);
+  const still = quiet && (!started || (journey.phase === 'reading' && cameraSettled));
+  if (!frame && !paused && loaded && !still) frame = requestAnimationFrame(loop);
 }
 
 function wake() {
@@ -506,14 +524,16 @@ async function initialize() {
   }
   loaded = true; app.dataset.status = 'ready'; app.dataset.mode = tour ? 'tour' : 'intro';
   canvas.dataset.animation = phoenix.clip.name; canvas.dataset.camera = 'overview';
-  $('flight-start').disabled = false; $('start-label').textContent = 'Take flight';
+  $('flight-start').disabled = $('flight-quiet').disabled = false;
+  $('start-label').textContent = reduced.matches ? 'Take flight · Animated' : 'Take flight';
   $('load-status').textContent = coarse.matches ? 'The stick moves and turns. ↑ / ↓ move straight up and down. Release to hover.' : 'W/S forward/back · A/D sideways · ←/→ turn · Space/C up/down. Release to hover.';
   $('asset-progress').querySelector('i').style.width = '100%'; $('asset-progress').setAttribute('aria-valuenow', '100');
   resize(); updateHUD(); wake();
 }
 
-$('flight-start').addEventListener('click', () => {
+function startFlight(reduceMotion) {
   if (!loaded) return;
+  quiet = reduceMotion;
   started = true; paused = false; overview = false; app.dataset.mode = 'flying';
   $('flight-intro').hidden = true; $('flight-hud').hidden = false;
   $('flight-pause').hidden = false; $('view-toggle').hidden = false;
@@ -521,7 +541,9 @@ $('flight-start').addEventListener('click', () => {
   $('touch-controls').hidden = !coarse.matches;
   canvas.dataset.camera = 'follow'; clearInput(); previousTime = null; chartCourse(); updateCamera(0, true); updateHUD();
   canvas.focus({ preventScroll: true }); wake();
-});
+}
+$('flight-start').addEventListener('click', () => startFlight(false));
+$('flight-quiet').addEventListener('click', () => startFlight(true));
 $('flight-pause').addEventListener('click', () => pause(!paused));
 $('flight-resume').addEventListener('click', () => pause(false));
 $('flight-reset').addEventListener('click', reset);

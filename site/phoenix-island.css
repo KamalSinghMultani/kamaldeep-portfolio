@@ -334,5 +334,10 @@ dialog.resume-panel[data-view="landmark"] {
 #tour-controls output { text-align:center; min-width:10em; }
 #tour-controls a { border-left:1px solid #eab26452; padding:6px 0 6px 12px; }
 #tour-controls :is(a,button):hover { color:white; }
+#flight-quiet {
+  min-height:44px; margin-left:8px; padding:8px; font-size:11px;
+  background:none; border:0; color:var(--muted);
+}
+#flight-quiet:hover { color:white; text-decoration:underline; }
 #flight-app[data-mode=tour] > :not(#flight-canvas,#tour-controls,#flight-error) { display:none; }
 @media(max-width:360px) { #tour-controls button { width:34px; } }

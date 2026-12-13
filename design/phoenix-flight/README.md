@@ -13,7 +13,7 @@ python site/build.py
 python -m http.server 8767 --bind 127.0.0.1 --directory dist/site
 ```
 
-Open http://127.0.0.1:8767/flight.html and choose **Take flight**.
+Open http://127.0.0.1:8767/flight.html and choose **Take flight** to play the animated world. **Reduced motion** keeps the pilot controls but holds the scenery and perch still and skips the camera transitions. The intro and tour follow your device setting until you choose to play.
 
 For a guided preview, open [the island tour](http://127.0.0.1:8767/flight.html?tour). Use **← / →** to change stops and **Space** to pause or resume. With reduced motion enabled, the tour starts paused. **Free flight** takes you to the approach for the current stop. You can also start there directly with `flight.html?start=skills`, replacing `skills` with any section ID.
 
