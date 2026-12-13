@@ -17,6 +17,7 @@ peek*.png
 /site/index.html
 /site/quick.html
 /site/kamaldeep-singh-resume.pdf
+/site/phoenix-resume.json
 
 # Local Python environments and tooling
 .venv/
