@@ -17,9 +17,13 @@ Pitch and bank are visual poses. The experience has a separate damped
 chase camera and continuous collisions against the island's actual 3D surfaces.
 Descent input is never replaced by an automatic terrain climb. The provided wing
 clip drives the original rig with its body anchored to the pilot; the island's
-presentation turntable is disabled. This milestone
-focuses on free flight. Resume landing destinations and landing/takeoff transitions
-come after the flight feel is reviewed.
+presentation turntable is disabled.
+
+Press **Enter** above Moonrise Quay to land at the first of six résumé landmarks.
+Choose a gold diamond or use **← / →** to inspect an object. **Escape** returns
+to the full scene. Chart a course to another landmark to see the flight path,
+or choose **Fly away** to explore freely. The Tide Forge contains interactive
+demonstrations of three portfolio projects.
 
 See [flight setup and controls](design/phoenix-flight/README.md),
 [asset inspection](design/phoenix-flight/ASSET-INSPECTION.md), and

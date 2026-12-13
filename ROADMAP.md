@@ -11,8 +11,8 @@
 - [x] Replace cruise with command-only hover/forward/reverse/strafe/vertical movement.
 - [x] Inspect six real landmark zones and measure natural landing-space candidates.
 - [ ] Tune the flight feel with the user's hands-on feedback.
-- [ ] Agree on landing/perched/takeoff behavior and select resume landing locations.
-- [ ] Add land, read a resume section, and fly-away interactions.
+- [x] Place six résumé stations beside surveyed island landmarks.
+- [x] Connect them with a free-flight trail, collision-checked landings, inspectable objects, and fly-away controls.
 
 # Quick resume workshop experiment - 26 October 2026
 
