@@ -139,7 +139,7 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
     'Actual sloped overhead geometry blocks the rise-align-descent approach');
   const { prepareIsland } = await import(local('site/phoenix-model.mjs'));
   const { createWaypoints } = await import(local('site/phoenix-waypoints.mjs'));
-  const { ISLAND_TRAIL, plotRoute } = await import(local('site/phoenix-route.mjs'));
+  const { ISLAND_TRAIL, plotRoute, onApproach } = await import(local('site/phoenix-route.mjs'));
   const { EXHIBIT_NAMES, STATION_NAMES, getExhibitRecords } = await import(local('site/phoenix-exhibits.mjs'));
   const { createFlightState, stepFlight } = await import(local('site/phoenix-flight-core.mjs'));
   const { root, solid } = prepareIsland(await loadGeometry('site/media/phoenix-island/island.glb'), DESTINATIONS);
@@ -172,6 +172,12 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
     const objects = platforms.getExhibits(stop.id);
     assert.deepEqual(objects.map(object => object.name), names, `Mesh and résumé labels agree at ${stop.name}`);
     const station = DESTINATIONS.find(item => item.id === stop.id);
+    const mouth=onApproach(station,34);
+    assert.deepEqual(plotRoute(mouth,station.id,landingWorld.clipCamera),[stop],
+      `Follow the channel straight in to ${stop.name} without backtracking`);
+    const arrival=onApproach(station,3,4);
+    assert(!landingWorld.clipCamera(onApproach(station,46,5),arrival,1.2).hit,
+      `Preview flight clears the scenery at ${stop.name}`);
     const eyeAnchor = { ...station.position, y: station.position.y + station.landingHeight + 3 };
     const view = platforms.getView(stop.id);
     for (const scale of [1, 1.45]) {

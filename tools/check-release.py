@@ -65,7 +65,7 @@ def check_release(base_url):
     for dependency in ("quick-workshop.mjs", "quick-workshop-core.mjs", "phoenix-island.mjs",
                        "phoenix-flight-core.mjs", "phoenix-collision.mjs",
                        "phoenix-camera.mjs", "phoenix-model.mjs", "phoenix-input.mjs", "phoenix-journey.mjs",
-                       "phoenix-route.mjs", "phoenix-exhibits.mjs", "phoenix-waypoints.mjs", "phoenix-craft.mjs", "phoenix-coast.mjs", "phoenix-peaks.mjs", "phoenix-yards.mjs", "phoenix-resume.json",
+                       "phoenix-route.mjs", "phoenix-exhibits.mjs", "phoenix-waypoints.mjs", "phoenix-craft.mjs", "phoenix-coast.mjs", "phoenix-peaks.mjs", "phoenix-approaches.mjs", "phoenix-tour.mjs", "phoenix-yards.mjs", "phoenix-resume.json",
                        "phoenix-island.css", "vendor/GLTFLoader.js",
                        "vendor/BufferGeometryUtils.js", "vendor/three.module.min.js", "media/robot-license.txt"):
         with urlopen(base_url + dependency, timeout=10) as response:
