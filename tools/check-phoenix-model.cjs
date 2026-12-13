@@ -25,5 +25,26 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
   assert(visual.mixer.time > 9, 'Supplied skeleton clip advances during flight');
   visual.reset(); visual.anchor.getWorldPosition(point);
   assert(point.distanceTo(pilot.position) < 1e-5, 'Reset anchors the same body position');
+  const foot = asset.scene.getObjectByName('b_Left_Foot_037');
+  assert(foot, 'Supplied rig has a measurable landing foot');
+  pilot.rotation.set(0, .8, 0, 'YXZ'); pilot.position.set(20, 50, -30);
+  const platformHeight = pilot.position.y-1.8;
+  for (let frame=0; frame<120; frame++) {
+    visual.update(1/60, 0, 1, 1.8);
+    foot.getWorldPosition(point);
+    assert(point.y >= platformHeight-.02 && point.y <= platformHeight+.75,
+      'Resting foot pivot remains close above the solid platform');
+  }
+  asset.scene.traverse(mesh => {
+    if (!mesh.isSkinnedMesh) return;
+    for (let vertex=0; vertex<mesh.geometry.attributes.position.count; vertex++) {
+      mesh.getVertexPosition(vertex,point).applyMatrix4(mesh.matrixWorld);
+      assert(point.y >= platformHeight-.02,
+        `${mesh.name}: resting geometry cannot visibly intersect the landing platform`);
+    }
+  });
+  visual.update(1/60, 17, 0);
+  visual.anchor.getWorldPosition(point);
+  assert(point.distanceTo(pilot.position) < 1e-5, 'Flight body reanchors when takeoff releases the grounded blend');
   console.log(`Phoenix model passed: real animated skeleton stays on pilot through 600 descent/turn/roll frames (drift ${worstDrift.toExponential(2)}).`);
 })().catch(error => { console.error(error); process.exitCode = 1; });

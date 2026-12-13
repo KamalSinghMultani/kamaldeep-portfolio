@@ -11,6 +11,7 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
   const { prepareIsland } = await import(local('site/phoenix-model.mjs'));
   const { createCollisionWorld } = await import(local('site/phoenix-collision.mjs'));
   const { createFlightState, stepFlight, requestTrick } = await import(local('site/phoenix-flight-core.mjs'));
+  const THREE = await import(local('site/vendor/three.module.min.js'));
   assert.equal(typeof requestTrick, 'function', 'Flight core exposes the maneuver API');
   const { solid } = prepareIsland(await loadGeometry('site/media/phoenix-island/island.glb'));
   const beforeBuild = performance.now();
@@ -18,7 +19,7 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
   const buildMs = performance.now() - beforeBuild;
   assert(world.meshCount > 0 && world.triangleCount > 10000, 'Routes use the actual detailed island');
   const radius = 1.2, fps = 60;
-  const counts = { steps: 0, collisionQueries: 0, contacts: 0, clearanceChecks: 0, descentRoutes: 0, cliffRoutes: 0, transects: 0, tricks: 0, rockRejections: 0 };
+  const counts = { steps: 0, collisionQueries: 0, contacts: 0, clearanceChecks: 0, descentRoutes: 0, cliffRoutes: 0, transects: 0, tricks: 0, rockRejections: 0, boatObstructions: 0 };
   const resolveMotion = (start, end, bodyRadius) => {
     counts.collisionQueries++;
     const result = world.constrainMotion(start, end, bodyRadius);
@@ -48,6 +49,34 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
   }
 
   const startTime = performance.now();
+  // The visible wooden hulls and sails must participate in collision selection.
+  // Probe their actual faces separately so a nearby island rock cannot mask a
+  // missing boat collider by satisfying the same obstruction check.
+  const boats = solid.filter(mesh => /bato-/.test(mesh.name));
+  assert(boats.length >= 2, 'Both wooden boat and sail meshes are selected as solid');
+  for (const boat of boats) {
+    const boatWorld = createCollisionWorld([boat]);
+    const positions = boat.geometry.attributes.position, index = boat.geometry.index;
+    let faceBlocked = false;
+    for (let offset = 0; offset + 2 < (index?.count || positions.count) && !faceBlocked; offset += 3) {
+      const vertices = [0, 1, 2].map(step => new THREE.Vector3().fromBufferAttribute(positions,
+        index ? index.getX(offset + step) : offset + step).applyMatrix4(boat.matrixWorld));
+      const triangle = new THREE.Triangle(...vertices), normal = triangle.getNormal(new THREE.Vector3());
+      if (normal.lengthSq() < .5) continue;
+      const center = triangle.getMidpoint(new THREE.Vector3());
+      const start = center.clone().addScaledVector(normal, 8);
+      const end = center.clone().addScaledVector(normal, -8);
+      const sweep = boatWorld.clipCamera(start, end, radius);
+      if (sweep.startedPenetrating || !sweep.hit) continue;
+      const held = boatWorld.constrainMotion(sweep.position, sweep.position, radius);
+      assert(held.recoveryDistance < 1e-4, `${boat.name}: stops outside its actual surface`);
+      assert(Math.hypot(sweep.position.x-end.x,sweep.position.y-end.y,sweep.position.z-end.z) > radius,
+        `${boat.name}: cannot tunnel through the selected boat face`);
+      faceBlocked = true;
+    }
+    assert(faceBlocked, `${boat.name}: at least one real face blocks a crossing body sphere`);
+    counts.boatObstructions++;
+  }
   // From clear sky toward land, then descending into its actual slopes/walls.
   // Lower routes begin beyond every solid island AABB corner and approach each
   // coastal direction directly, without teleporting inside the terrain.

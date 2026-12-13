@@ -1,0 +1,276 @@
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const { pathToFileURL } = require('node:url');
+const { loadGeometry } = require('./phoenix-test-assets.cjs');
+
+(async () => {
+  const local = file => pathToFileURL(path.resolve(file)).href;
+  const {
+    DESTINATIONS, createJourney, nearestDestination, landingAvailability,
+    requestLanding, updateJourney, requestDeparture, cancelLanding, resetJourney,
+  } = await import(local('site/phoenix-journey.mjs'));
+  const THREE = await import(local('site/vendor/three.module.min.js'));
+  const { createCollisionWorld } = await import(local('site/phoenix-collision.mjs'));
+  const separation = (a, b) => Math.hypot(a.x-b.x, a.y-b.y, a.z-b.z);
+  const pilotAt = destination => ({
+    position: { x: destination.position.x + 4, y: destination.position.y + 6, z: destination.position.z },
+    yaw: -.4, pitch: .2, bank: -.15, actualSpeed: 0,
+    velocity: { x: 0, y: 0, z: 0 }, trick: null, trickRoll: 0, trickPitch: 0,
+  });
+  function applyPose(journey, pilot) {
+    if (!journey.pose) return;
+    Object.assign(pilot.position, journey.pose.position);
+    for (const axis of ['yaw', 'pitch', 'bank']) pilot[axis] = journey.pose[axis];
+  }
+  function advance(journey, pilot, seconds, fps = 60, options = {}) {
+    for (let i=0; i<Math.round(seconds*fps); i++) {
+      const previous = { ...pilot.position };
+      updateJourney(journey, pilot, 1/fps, options);
+      applyPose(journey, pilot);
+      assert(Object.values(pilot.position).every(Number.isFinite), 'Journey poses stay finite');
+      assert(separation(previous, pilot.position) < 3, 'Landing/departure never teleports between frames');
+    }
+  }
+  assert.deepEqual(DESTINATIONS.map(destination=>destination.id).sort(),
+    ['about','contact','education','experience','projects','skills']);
+  assert.equal(new Set(DESTINATIONS.map(destination=>destination.id)).size, 6);
+  assert.equal(nearestDestination({ x: NaN, y: 0, z: 0 }), null);
+
+  for (const destination of DESTINATIONS) {
+    const journey = createJourney(), pilot = pilotAt(destination), origin = { ...pilot.position };
+    assert.equal(nearestDestination(pilot.position).destination.id, destination.id);
+    assert(landingAvailability(journey, pilot, destination.id).canLand);
+    assert(requestLanding(journey, pilot, destination.id));
+    assert.equal(journey.phase, 'landing');
+    assert.equal(journey.sectionId, null, 'The resume opens only after the landing completes');
+    assert.deepEqual(pilot.position, origin, 'A landing request does not move the pilot immediately');
+    assert.equal(requestLanding(journey, pilot, destination.id), false, 'Double landing requests cannot replace an active transition');
+    advance(journey, pilot, 2.5);
+    assert.equal(journey.phase, 'reading');
+    assert.equal(journey.sectionId, destination.id);
+    assert(separation(pilot.position, { ...destination.position, y: destination.position.y+destination.landingHeight }) < 1e-8);
+    assert(Math.abs(pilot.pitch) < 1e-8 && Math.abs(pilot.bank) < 1e-8, 'Settled pose levels pitch and bank');
+    const readingPose = JSON.stringify(journey.pose);
+    advance(journey, pilot, .5);
+    assert.equal(JSON.stringify(journey.pose), readingPose, 'Reading keeps the settled body still');
+    assert(requestDeparture(journey, pilot));
+    assert.equal(journey.phase, 'takingOff');
+    assert.equal(requestDeparture(journey, pilot), false, 'Repeated fly-away cannot restart takeoff');
+    advance(journey, pilot, 2);
+    assert.equal(journey.phase, 'flying'); assert.equal(journey.sectionId, null);
+    assert.equal(journey.destination, null);
+    assert.equal(pilot.position.x, destination.position.x); assert.equal(pilot.position.z, destination.position.z);
+    assert.equal(pilot.position.y, destination.position.y+destination.approachHeight);
+  }
+
+  const destination = DESTINATIONS[0];
+  for (const mutate of [
+    pilot=>{ pilot.position.x += 100; },
+    pilot=>{ pilot.position.y = destination.position.y; },
+    pilot=>{ pilot.position.y += 100; },
+    pilot=>{ pilot.actualSpeed = 20; },
+    pilot=>{ pilot.trick = { name: 'rollLeft' }; },
+    pilot=>{ pilot.trickPitch = .2; },
+  ]) {
+    const journey = createJourney(), pilot = pilotAt(destination); mutate(pilot);
+    assert.equal(requestLanding(journey, pilot, destination.id), false);
+    assert(journey.lastError); assert.equal(journey.phase, 'flying'); assert.equal(journey.pose, null);
+  }
+  const invalid = createJourney();
+  assert.equal(requestLanding(invalid, pilotAt(destination), 'missing'), false);
+  assert.equal(requestDeparture(invalid, pilotAt(destination)), false);
+
+  const paused = createJourney(), pausedPilot = pilotAt(destination);
+  requestLanding(paused, pausedPilot, destination.id); advance(paused, pausedPilot, .3);
+  const pauseSnapshot = JSON.stringify(paused), pausedPosition = { ...pausedPilot.position };
+  for (const delta of [0, -1, NaN]) updateJourney(paused, pausedPilot, delta);
+  updateJourney(paused, pausedPilot, 1000, { paused: true });
+  assert.equal(JSON.stringify(paused), pauseSnapshot); assert.deepEqual(pausedPilot.position, pausedPosition);
+  const elapsed = paused.transition.elapsed;
+  updateJourney(paused, pausedPilot, 1000);
+  assert(paused.transition.elapsed - elapsed <= .25 + 1e-8, 'A resumed long gap uses bounded catch-up');
+
+  const samplePoses = [60, 10, 15, 20, 30, 120].map(fps => {
+    const journey = createJourney(), pilot = pilotAt(destination);
+    requestLanding(journey, pilot, destination.id); advance(journey, pilot, .6, fps);
+    return journey.pose;
+  });
+  for (const pose of samplePoses.slice(1)) assert(separation(pose.position, samplePoses[0].position) < 1e-8,
+    'Landing reaches the same place after equal elapsed time at 10–120 FPS');
+
+  const cancelled = createJourney(), cancelledPilot = pilotAt(destination);
+  requestLanding(cancelled, cancelledPilot, destination.id); advance(cancelled, cancelledPilot, .5);
+  const cancelledPosition = { ...cancelledPilot.position }, cancelledPose = JSON.stringify(cancelled.pose);
+  assert(cancelLanding(cancelled)); assert.equal(cancelled.phase, 'flying'); assert.equal(cancelled.sectionId, null);
+  advance(cancelled, cancelledPilot, .5);
+  assert.deepEqual(cancelledPilot.position, cancelledPosition); assert.equal(JSON.stringify(cancelled.pose), cancelledPose);
+  assert.equal(cancelLanding(cancelled), false);
+  resetJourney(cancelled); assert.equal(cancelled.pose, null); assert.equal(cancelled.destination, null);
+  assert.equal(cancelled.transition, null); assert.equal(cancelled.progress, 0); assert.equal(cancelled.phase, 'flying');
+
+  const stopped = (start, end) => ({ position: { ...start }, hit: true, startedPenetrating: false });
+  const obstructed = createJourney(), obstructedPilot = pilotAt(destination);
+  assert.equal(requestLanding(obstructed, obstructedPilot, destination.id, { resolveMotion: stopped }), false);
+  assert.equal(obstructed.phase, 'flying'); assert.equal(obstructed.pose, null);
+  assert.match(obstructed.lastError, /obstructed/);
+
+  const interrupted = createJourney(), interruptedPilot = pilotAt(destination);
+  requestLanding(interrupted, interruptedPilot, destination.id); advance(interrupted, interruptedPilot, .5);
+  const safePose = JSON.stringify(interrupted.pose);
+  updateJourney(interrupted, interruptedPilot, 1/60, { resolveMotion: stopped });
+  assert.equal(interrupted.phase, 'flying'); assert.equal(interrupted.sectionId, null);
+  assert.equal(JSON.stringify(interrupted.pose), safePose, 'An obstruction preserves the last safe pose');
+  assert.match(interrupted.lastError, /blocked/);
+
+  const departure = createJourney(), departurePilot = pilotAt(destination);
+  requestLanding(departure, departurePilot, destination.id); advance(departure, departurePilot, 2);
+  const section = departure.sectionId, settled = JSON.stringify(departure.pose);
+  assert.equal(requestDeparture(departure, departurePilot, { resolveMotion: stopped }), false);
+  assert.equal(departure.phase, 'reading'); assert.equal(departure.sectionId, section);
+  assert.equal(JSON.stringify(departure.pose), settled, 'A blocked takeoff leaves the section and settled pose available');
+
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(60, 1, 60));
+  roof.position.set(destination.position.x, destination.position.y+7, destination.position.z);
+  roof.rotation.z = .03; roof.updateMatrixWorld(true);
+  const roofWorld = createCollisionWorld([roof]);
+  const belowRoof = pilotAt(destination); belowRoof.position.y = destination.position.y+3.2;
+  assert.equal(requestLanding(createJourney(), belowRoof, destination.id, { resolveMotion: roofWorld.constrainMotion }), false,
+    'Actual sloped overhead geometry blocks the rise-align-descent approach');
+  const { prepareIsland } = await import(local('site/phoenix-model.mjs'));
+  const { createWaypoints } = await import(local('site/phoenix-waypoints.mjs'));
+  const { ISLAND_TRAIL, plotRoute } = await import(local('site/phoenix-route.mjs'));
+  const { EXHIBIT_NAMES, STATION_NAMES, getExhibitRecords } = await import(local('site/phoenix-exhibits.mjs'));
+  const { createFlightState, stepFlight } = await import(local('site/phoenix-flight-core.mjs'));
+  const { root, solid } = prepareIsland(await loadGeometry('site/media/phoenix-island/island.glb'), DESTINATIONS);
+  const platforms = createWaypoints(DESTINATIONS);
+  const landingWorld = createCollisionWorld([...solid, ...platforms.colliders]);
+  const collisionOptions = { resolveMotion: landingWorld.constrainMotion };
+  const stations = ISLAND_TRAIL.filter(point => point.id);
+  assert.deepEqual(stations.map(point => point.id), DESTINATIONS.map(point => point.id));
+  const { sections } = JSON.parse(fs.readFileSync('dist/site/phoenix-resume.json', 'utf8'));
+  const ray = new THREE.Raycaster();
+  const down = new THREE.Vector3(0, -1, 0), up = new THREE.Vector3(0, 1, 0);
+  for (const stop of stations) {
+    const section = sections.find(item => item.id === stop.id);
+    const names = EXHIBIT_NAMES[stop.id], entries = getExhibitRecords(section);
+    assert(STATION_NAMES[stop.id] && names.length === 3 && new Set(names).size === names.length);
+    assert.equal(entries.length, names.length, `Every inspectable object has a record at ${stop.name}`);
+    for (const { subject, caption, notes } of entries) {
+      assert(typeof subject === 'string' && subject.trim() && typeof caption === 'string' && caption.trim());
+      assert(notes.every(note => typeof note === 'string' && note.trim()));
+    }
+    const hrefs = links => [...new Set(links.map(link => link.href))].sort();
+    assert.deepEqual(hrefs(entries.flatMap(entry => entry.links)), hrefs([...section.links, ...section.cards.flatMap(card => card.links)]),
+      `The objects at ${stop.name} preserve the original section's links`);
+    ray.set(new THREE.Vector3(stop.x, 180, stop.z), down);
+    const ground = ray.intersectObjects(solid, false)[0];
+    ray.set(new THREE.Vector3(stop.x, -200, stop.z), up);
+    const foundation = ray.intersectObjects(platforms.colliders, false)[0];
+    assert(ground && foundation && foundation.point.y <= ground.point.y + .12, `${stop.name} has a solid pier rooted in the original island`);
+
+    const objects = platforms.getExhibits(stop.id);
+    assert.deepEqual(objects.map(object => object.name), names, `Mesh and résumé labels agree at ${stop.name}`);
+    const station = DESTINATIONS.find(item => item.id === stop.id);
+    const eyeAnchor = { ...station.position, y: station.position.y + station.landingHeight + 3 };
+    const view = platforms.getView(stop.id);
+    for (const scale of [1, 1.45]) {
+      const camera = view.cameraPosition.clone().sub(view.position).multiplyScalar(scale).add(view.position);
+      assert(!landingWorld.clipCamera(eyeAnchor, camera, .25).hit, `Clear view of ${stop.name} from the perch`);
+      for (const [index, object] of objects.entries()) {
+        ray.set(camera, object.aim.clone().sub(camera).normalize());
+        const obstruction = ray.intersectObject(root, true)[0];
+        assert(!obstruction || obstruction.distance > camera.distanceTo(object.aim) - 1,
+          `No island geometry hides ${object.name} from the landing view`);
+        assert.equal(platforms.pickExhibit(ray, stop.id), index, `Select ${object.name} at camera scale ${scale}`);
+      }
+    }
+    for (const [index, object] of objects.entries()) {
+      const eye = object.cameraPosition, focus = object.position;
+      assert(!landingWorld.clipCamera(eyeAnchor, eye, .25).hit, `Camera has room to frame ${object.name}`);
+      ray.set(eye, new THREE.Vector3().subVectors(focus, eye).normalize());
+      const ownHit = ray.intersectObject(object.mesh, true)[0];
+      assert(ownHit, `The camera aims at the surface of ${object.name}`);
+      // Invisible flight collision volumes do not occlude the rendered scene.
+      const blocker = ray.intersectObjects([...solid, ...platforms.colliders.filter(m => m.visible)], false)[0];
+      assert(!blocker || blocker.distance >= ownHit.distance - .12, `${object.name} is visible from its authored camera`);
+      assert.equal(platforms.pickExhibit(ray, stop.id), index, `The visible object ${object.name} can be inspected directly`);
+    }
+  }
+  for (let i = 0; i < ISLAND_TRAIL.length; i++) {
+    const a = ISLAND_TRAIL[i], b = ISLAND_TRAIL[(i + 1) % ISLAND_TRAIL.length];
+    for (const [from, to] of [[a, b], [b, a]]) {
+      assert(!landingWorld.clipCamera(from, to, 3.6).hit, `Trail leaves wing clearance: ${from.name} → ${to.name}`);
+    }
+  }
+  const freeStarts = [{ x: -134, y: 28, z: -70 }, { x: 0, y: 147, z: 0 }, { x: 115, y: 28, z: -110 }];
+  for (const start of [...stations, ...freeStarts]) {
+    for (const destination of DESTINATIONS) {
+      const route = plotRoute(start, destination.id, landingWorld.clipCamera);
+      assert.equal(route.at(-1)?.id, destination.id, `Find a route to ${destination.name}`);
+      let previous = start;
+      for (const next of route) {
+        assert(!landingWorld.clipCamera(previous, next, 1.2).hit, `Rejoin and traverse the route to ${destination.name} without crossing rock`);
+        previous = next;
+      }
+    }
+  }
+  assert.deepEqual(plotRoute(freeStarts[0], stations[0].id, () => ({ hit: true })), [],
+    'A pilot with no clear return to the trail receives no direction through the terrain');
+  assert.deepEqual(plotRoute(freeStarts[0], 'missing', landingWorld.clipCamera), []);
+
+  // Steer using the same independently commanded axes as the game. The test
+  // pilot brakes at each turn, then performs the actual land/read/depart loop.
+  const tour = createJourney();
+  const traveler = createFlightState({ position: stations[0], ...collisionOptions });
+  for (const station of [...stations.slice(1), stations[0]]) {
+    const route = plotRoute(traveler.position, station.id, landingWorld.clipCamera);
+    for (const point of route) {
+      for (let i = 0; separation(traveler.position, point) > .6 && i < 600; i++) {
+        const dx = point.x - traveler.position.x, dy = point.y - traveler.position.y, dz = point.z - traveler.position.z;
+        const length = Math.max(4, Math.hypot(dx, dy, dz));
+        const sin = Math.sin(traveler.yaw), cos = Math.cos(traveler.yaw);
+        stepFlight(traveler, { forward: (sin * dx - cos * dz) / length, strafe: (cos * dx + sin * dz) / length, climb: dy / length }, .05);
+        assert(!traveler.blocked && !traveler.collision, `Flight controller can steer to ${point.name}`);
+      }
+      assert(separation(traveler.position, point) <= .6, `Visitor reaches ${point.name}`);
+      stepFlight(traveler, {}, .05);
+    }
+    assert(requestLanding(tour, traveler, station.id, collisionOptions), tour.lastError);
+    advance(tour, traveler, 2.5, 30, collisionOptions);
+    assert.equal(tour.sectionId, station.id);
+    assert(requestDeparture(tour, traveler, collisionOptions), tour.lastError);
+    advance(tour, traveler, 2, 30, collisionOptions);
+    assert.equal(tour.phase, 'flying');
+  }
+  console.log(`Phoenix itinerary passed: ${ISLAND_TRAIL.length} bidirectional trail segments, 54 selectable routes plus a free-steered circuit landing at all six stations.`);
+  let realApproaches = 0;
+  for (const landing of DESTINATIONS) {
+    for (const radius of [0, 3, 6, 8]) for (let bearing=0; bearing<(radius ? 16 : 1); bearing++) {
+      const radians = bearing * Math.PI / 8;
+      const journey = createJourney(), pilot = pilotAt(landing);
+      pilot.position = {
+        x: landing.position.x + Math.sin(radians)*radius,
+        y: landing.position.y + landing.approachHeight,
+        z: landing.position.z + Math.cos(radians)*radius,
+      };
+      const label = `${landing.id} radius ${radius} bearing ${bearing}`;
+      assert(requestLanding(journey, pilot, landing.id, collisionOptions), `${label}: actual island/platform approach is clear: ${journey.lastError}`);
+      advance(journey, pilot, 2.5, 60, collisionOptions);
+      assert.equal(journey.phase, 'reading', `${label}: reaches the section`);
+      const footClearance = landingWorld.constrainMotion(pilot.position, pilot.position, 1.2);
+      assert(footClearance.recoveryDistance < 1e-5, `${label}: settled body does not overlap the pad or island`);
+      assert(requestDeparture(journey, pilot, collisionOptions), `${label}: fly-away path is clear`);
+      advance(journey, pilot, 2, 60, collisionOptions);
+      assert.equal(journey.phase, 'flying', `${label}: returns direct control`);
+      const hover = createFlightState({ position: pilot.position, yaw: pilot.yaw, maximumAltitude: 180, ...collisionOptions });
+      const hoverPosition = { ...hover.position };
+      for (let frame=0; frame<10; frame++) stepFlight(hover, {}, 1/60);
+      assert.deepEqual(hover.position, hoverPosition, `${label}: no automatic drift after takeoff`);
+      realApproaches++;
+    }
+  }
+  assert.equal(realApproaches, 294);
+  console.log(`Phoenix actual landing world passed: ${realApproaches} approaches across six pads, including imported island/boat and exact platform colliders, departure and free hover.`);
+  console.log('Phoenix journey passed: all six land/read/fly-away sections, approach gates, continuous transitions, pause/time bounds, cancellation/reset, preflight and dynamic obstacles, blocked takeoff and frame-rate equivalence.');
+})().catch(error=>{ console.error(error); process.exitCode=1; });
