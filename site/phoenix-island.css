@@ -322,3 +322,17 @@ dialog.resume-panel[data-view="landmark"] {
 @media(prefers-reduced-motion:reduce) {
   .world-target::before,.world-target span { transition:none; }
 }
+
+#tour-controls {
+  position:absolute; bottom:max(3vh,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%);
+  display:flex; align-items:center; white-space:nowrap; padding:0 15px 0 0;
+  background:rgba(3,14,29,.74); color:#ffedc7; border:1px solid #eab26452;
+  border-radius:32px; backdrop-filter:blur(10px); font-size:clamp(10px,1.2vw,14px);
+}
+#tour-controls button { border:0; background:none; width:44px; height:44px; font-size:22px; }
+#tour-controls button:nth-of-type(2) { font-size:14px; }
+#tour-controls output { text-align:center; min-width:10em; }
+#tour-controls a { border-left:1px solid #eab26452; padding:6px 0 6px 12px; }
+#tour-controls :is(a,button):hover { color:white; }
+#flight-app[data-mode=tour] > :not(#flight-canvas,#tour-controls,#flight-error) { display:none; }
+@media(max-width:360px) { #tour-controls button { width:34px; } }

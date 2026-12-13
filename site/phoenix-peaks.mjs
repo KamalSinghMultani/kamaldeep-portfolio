@@ -209,15 +209,16 @@ function windRose(b, line, colors) {
       const u = j / 10;
       const angle = base + u * u * .43;
       const radius = 1.03 + u * 4.15;
-      const width = .225 * Math.sin(Math.PI * u ** 1.38) + .026;
+      const width = .319 * Math.sin(Math.PI * u ** 1.62) + .031;
       rows.push([
         polar(origin, radius, angle - width, -.25 * u),
         polar(origin, radius, angle - .045, .3 * Math.sin(Math.PI * u)),
         polar(origin, radius, angle + width, .26 * u),
       ]);
     }
-    ribbon(b, rows.map(row => [row[0], row[1]]), i % 2 ? '#158b8d' : '#ab3929');
-    ribbon(b, rows.map(row => [row[1], row[2]]), i % 2 ? '#55cdb7' : '#e58546');
+    const sail = [['#ec4836','#ff7b46'], ['#e6a128','#ffd267'], ['#16999a','#58d5c1'], ['#2972a5','#59b5cd']][i%4];
+    ribbon(b, rows.map(row => [row[0], row[1]]), sail[0]);
+    ribbon(b, rows.map(row => [row[1], row[2]]), sail[1]);
     for (let j = 1; j < rows.length; j++) {
       b.beam(rows[j - 1][0], rows[j][0], .052, brass, 5);
       b.beam(rows[j - 1][1], rows[j][1], .033, ivory, 4);
@@ -256,7 +257,7 @@ function windHall({ Batch, colors, group, glow }) {
   const b = new Batch(), lights = new Batch();
   const { brass, gold, jade, slate, basalt, ivory } = colors;
   buttresses(b, colors, false);
-  const hub = [0, 6.36, -11.93];
+  const hub = [0, 9.58, -11.93];
   // The lantern gallery and buttressed shaft are behind the rotating blades.
   pedestal(b, 0, -13.98, 6.5, 2.5, colors);
   b.column([0, 8.1, -13.98], .91, 1.58, 3.56, 10, enamel);
@@ -298,6 +299,7 @@ function windHall({ Batch, colors, group, glow }) {
   windRose(rotor, gleam, colors);
   const wheel = rotor.mesh('Wind engine');
   wheel.add(gleam.mesh('Sail tips', true));
+  wheel.scale.set(1.48, 1.48, 1);
   wheel.position.set(...hub);
   glow([0, hub[1], hub[2] + .89], day, 3.7, .67);
 
@@ -346,4 +348,318 @@ function windHall({ Batch, colors, group, glow }) {
 
 export function buildPeaks(id, kit) {
   return id === 'education' ? observatory(kit) : windHall(kit);
+}
+
+// The library faces the valley. Its annular floor and stacks leave an open
+// flight lane to the reading desk and a skylight above the landing circle.
+function library({ Batch, colors, glow, group }, stone, lamps, shell) {
+  const { gold, brass } = colors;
+  const point = (angle, radius, y) => [radius * Math.sin(angle), y, -radius * Math.cos(angle)];
+  const bay = Math.PI / 9;
+  const bindings = ['#b14b36','#93633f','#254267','#417579','#6c3543','#9c854f','#603861'];
+  const books = new Batch();
+  // Books are shallow front faces. Thousands of separate volumes would
+  // obscure one another except for the spines when viewed from the nave.
+  const spine = (a, x, bottom, width, height, color, r) => {
+    const p = (u,y) => [r*Math.sin(a)+u*Math.cos(a), y, -r*Math.cos(a)+u*Math.sin(a)];
+    ribbon(books, [[p(x,bottom),p(x+width,bottom)], [p(x,bottom+height),p(x+width,bottom+height)]], color);
+  };
+  for (let i=-6; i<=6; ++i) {
+    const a = i*bay, rot = [0,-a,0], at = (r,y) => point(a,r,y);
+    const base = i<0 ? -35 : -28;
+    stone.column(at(18,base/2),3.6,4.6,-base,7,'#20334a');
+    stone.box(at(18.45,9.2), [6.62,20.5,1.65], '#271d2d', rot);
+    shell.box(at(18.3,(base+20)/2), [6.68,20-base,2.4], night, rot);
+    for (let row=0; row<12; row++) {
+      const y = .18+1.56*row;
+      stone.box(at(17.24,y), [6.27,.18,1.18], '#8b4735', rot);
+      if (row%4===0) {
+        stone.box(at(16.54,y), [5.97,.42,.48], '#62332a', rot);
+        stone.box(at(16.24,y+.17), [5.84,.054,.13], brass, rot);
+      }
+      const seed=51*(i+7)+row*7;
+      for (let j=0; j<14; j++) {
+        const h=.7+.64*Math.abs(Math.sin(14.8*j+seed));
+        const x=(j-7)*.39;
+        spine(a,x,y+.09,.36,h,bindings[(seed*3+j*2+Math.floor(j*.7))%bindings.length],16.84);
+        if((j+row)%3) spine(a,x,y+h-.12,.35,.053,'#d49c55',16.82);
+      }
+    }
+    const phi=a-bay*.5;
+    const pillar = (r,y)=>point(phi,r,y);
+    stone.column(pillar(16.7,9.3),.47,.61,19,9,'#26334d');
+    for (const y of [.34,6.43,12.66,18.9]) {
+      stone.column(pillar(16.7,y),.91,.68,.73,8,gold);
+      lamps.column(pillar(16.7,y+.39),.89,.89,.07,8,day);
+    }
+    stone.box(at(16.64,19.47),[6.16,1.55,2.83],enamel,rot);
+    stone.box(at(15.24,19.93),[5.5,.36,.45],brass,rot);
+    // Inclined rafters and a luminous bronze lip around the oculus.
+    stone.beam(pillar(16.4,19.4),pillar(10.7,22.1),.33,gold);
+    stone.beam(pillar(10.7,22.1),point(phi+bay,10.7,22.1),.41,brass);
+    lamps.beam(pillar(10.42,21.94),point(phi+bay,10.42,21.94),.068,day);
+    ribbon(stone,[[pillar(17,19.4),point(phi+bay,17,19.4)],
+      [pillar(10.7,22.1),point(phi+bay,10.7,22.1)]],i%2?'#25455f':'#345466');
+    if (i%2) {
+      const p=(t,y)=>point(a+t,15.97,y);
+      ribbon(stone,[[p(-.081,18.92),p(.081,18.92)], [p(-.081,14.3),p(.081,14.3)],
+        [p(0,13),p(0,13)]], '#563369');
+      for(const s of [-1,1]) stone.beam(p(s*.081,18.9),p(s*.081,14.26),.048,brass);
+      star(lamps,at(15.77,15.83),.84,day);
+    }
+    if (i%2===0) {
+      stone.beam(at(16.5,11),at(14.9,10.6),.12,gold);
+      stone.beam(at(14.9,10.6),at(14.9,9.15),.045,gold);
+      lamps.column(at(14.9,8.7),.37,.28,1.16,6,'#ffcd75');
+      for(const y of [8.07,9.34]) stone.column(at(14.9,y),.37,.49,.2,6,brass);
+      glow(at(14.53,8.7),'#ff9c3e',5.6,.91);
+    }
+  }
+  // Extend the stacks along the approach, with amber vaults over the aisle.
+  for (let i=0;i<4;i++) {
+    const z=12+i*6.25;
+    for (const s of [-1,1]){
+      const x=14.7*s;
+      stone.box([x,-5,z],[2,50,6.35],'#372538');
+      shell.box([x,-5,z],[2.5,50,6.35],night);
+      stone.column([x-s*1.4,8,z+3],.51,.72,24,8,'#463444');
+      for(let row=0;row<12;row++){
+        const y=row*1.56;
+        stone.box([x-s*1.3,y,z],[1.35,.14,6.24],row%4?'#843c2e':brass);
+        for(let k=0;k<14;k++){
+          const h=.82+.55*Math.sin(row+k*2.5)**2, at=z+(k-7)*.409;
+          const face=(z,y)=>[x-s*1.68,y,z];
+          ribbon(books,[[face(at,y),face(at+.37,y)],[face(at,y+h),face(at+.37,y+h)]],
+            bindings[(i+row*3+k*2)%bindings.length]);
+        }
+      }
+      for(const y of [4,11,17]){
+        lamps.column([s*12.25,y,z+3],.43,.31,1.13,7,'#ffdb86');
+        stone.beam([x,y+1.1,z+3],[s*12.25,y+.63,z+3],.13,brass);
+        glow([s*12.25,y,z+3],'#ff912b',5,.77);
+      }
+    }
+    const rib=t=>[13.34*Math.cos(t*TAU/40),16+7*Math.sin(t*TAU/40),z+3];
+    for(let k=0;k<20;k++) stone.beam(rib(k),rib(k+1),.27,brass);
+    shell.box([0,22,z],[28,2,6.25],night);
+  }
+  stone.box([0,-3.12,15],[29,2,38],night);
+  shell.box([0,-3.12,15],[29,2,38],night);
+  for(let j=0;j<18;j++){
+    stone.box([0,-2.07,j*1.88],[12,.18,1.85],j%2?'#522e43':'#652c44');
+    for(const s of [-1,1])stone.box([5.42*s,-1.96,j*1.88],[.12,.06,1.9],brass);
+  }
+  group.add(books.mesh('Leather and gilt bindings',true));
+  // A midnight half dome behind the skylight screens the higher windmill.
+  for(let j=-7;j<7;j++){
+    const a=bay*j;
+    const vault=(t,angle)=>point(angle,17.5*Math.cos(t*HALF),19.5+11.5*Math.sin(t*HALF));
+    const panels=[];
+    for(let k=0;k<=6;k++){
+      const u=vault(k/6,a),v=vault(k/6,a+bay);
+      panels.push([u,v]);
+      if(k)stone.beam(vault((k-1)/6,a),u,.13,brass);
+    }
+    ribbon(stone,panels,j%2?'#131e4a':'#192955');
+    let prev;
+    for(let k=0;k<7;k++){
+      const v=vault(.14+k*.107,a+bay*(.5+.35*Math.sin(j*8+k*3.7)));
+      v[0]*=.93;v[1]-=.56;v[2]*=.93;
+      star(lamps,v,k%2?.103:.22,day);
+      if(prev)lamps.beam(prev,v,.018,gold,3);
+      prev=v;
+    }
+  }
+  shell.column([0,25,0],6,17.5,12,16,night);
+  for(const s of [-1,1])for(let j=0;j<6;j++){
+    const p=[s*8,-1.08,5+j*5];
+    stone.column(p,.34,.64,2,8,night);
+    stone.column([p[0],0,p[2]],.68,.36,.43,8,brass);
+    star(lamps,[p[0],.63,p[2]],.53,day);
+    glow([p[0],.63,p[2]],'#ff9833',4,.68);
+  }
+  // A walkable-width helix with a continuous inner handrail.
+  for(let j=0;j<57;j++){
+    const t=j/56, a=-2.49+1.78*t, y=12.6*t;
+    const at = (r,h)=>point(a,r,y+h);
+    stone.box(at(13.67,-.02), [ .56,.27,3.54 ], '#365781',[0,-a,0]);
+    stone.box(at(11.88,-.05), [.55,.24,.15],brass,[0,-a,0]);
+    const next = (r,h)=>point(a+1.78/56,r,y+h+.225);
+    stone.beam(at(11.88,1.36),next(11.88,1.36),.132,brass);
+    stone.beam(at(12,-.16),next(12,-.16),.14,gold);
+    if (!(j%4)) stone.beam(at(11.88,0),at(11.88,1.36),.065,brass);
+    if (!(j%3)) shell.box(at(13.67,.44),[1.53,2.23,3.67],night,[0,-a,0]);
+  }
+  // Hanging heliocentric model. Inclined rings and moons turn independently.
+  const center = [0,15.5,-8.25], planets=[];
+  lamps.add(new THREE.IcosahedronGeometry(1.62,1),'#ffdc76',center);
+  glow([0,15.5,-6.76],'#ffa727',10,.97);
+  for(const [r,tilt,roll,shade] of [[3.4,.77,.72,'#ea7750'],[5.32,1.14,-.49,'#e2ba68'],[7.4,1.25,.21,'#4fd1c7']]){
+    const orbit=new THREE.Group();
+    orbit.position.fromArray(center);
+    orbit.rotation.set(tilt,0,roll,'ZXY');
+    const b=new Batch();
+    b.ring(origin,r,.085,brass,origin,68);
+    b.add(new THREE.IcosahedronGeometry(r*.103,1),shade,[r,0,0]);
+    b.ring([r,0,0],r*.14,.048,brass,[.85,0,-.4],32);
+    const ring=b.mesh('Orrery orbit');
+    orbit.add(ring);group.add(orbit);
+    planets.push(ring);
+    shell.ring(center,r,.11,gold,[tilt,0,roll,'ZXY'],32);
+  }
+  shell.add(new THREE.IcosahedronGeometry(1.64,0),night,center);
+  return time=>planets.forEach((p,i)=>{p.rotation.z=time*.61/(i+1)+i*2.91;});
+}
+
+// Twin suspension spans descend into the cloud belt. Keep the crown of
+// each span below the approach and the side towers outside the wing lane.
+function suspensionBridge(stone, lamps, shell, a, b, colors) {
+  const dx=b[0]-a[0], dz=b[2]-a[2], length=Math.hypot(dx,dz);
+  const X=dz/length, Z=-dx/length, steps=Math.ceil(length/.67);
+  const point=(i,w,h)=>{
+    const t=i/steps;
+    return [a[0]+t*dx+w*X, a[1]+t*(b[1]-a[1])-13.8*t*(1-t)+h, a[2]+t*dz+w*Z];
+  };
+  for(let i=0;i<steps;i++) {
+    stone.box(point(i+.5,0,0),[2.54,.21,length/steps-.042],i%3?'#a76036':'#734033',[0,Math.atan2(dx,dz),0]);
+    shell.beam(point(i,0,0),point(i+1,0,0),1.05,night,4);
+    for(const s of [-1,1]) {
+      for(const y of [0,1.31]) stone.beam(point(i,s*1.14,y),point(i+1,s*1.14,y),.082,colors.gold,4);
+      if (!(i%4)){
+        stone.beam(point(i,s*1.14,-.3),point(i,s*1.14,1.6),.086,night,5);
+        lamps.column(point(i,s*1.14,1.59),.13,.13,.27,5,day);
+      }
+    }
+  }
+}
+
+function cloudBelt({Batch,group}){
+  // Fading clouds of faceted ice-blue vapour, all in one translucent pass.
+  const clouds = new Batch();
+  for(let j=0;j<105;j++){
+    const a=j*2.4, r=17+31*(j%11)/11;
+    // Keep the southern cloud edge out of the neighbouring library.
+    if (r*Math.cos(a)<-13) continue;
+    clouds.add(new THREE.IcosahedronGeometry(1,1),'#ffffff',
+      [r*Math.sin(a),-13+6*Math.sin(3*j),r*Math.cos(a)],
+      [0,j,0],[7.5+2.7*Math.sin(j),3+1.8*Math.cos(j),6.7]);
+  }
+  const mesh=clouds.mesh('Cloud inversion',true);
+  mesh.material.dispose();
+  mesh.material=new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    vertexShader:`
+      varying vec3 vNormal;
+      varying vec3 vEye;
+      varying float vHeight;
+      void main() {
+        vNormal=normalMatrix*normal;
+        vHeight=position.y;
+        vec4 p=modelViewMatrix*vec4(position,1.0);
+        vEye=-p.xyz;
+        gl_Position=projectionMatrix*p;
+      }
+    `,
+    fragmentShader:`
+      varying vec3 vNormal;
+      varying vec3 vEye;
+      varying float vHeight;
+      void main() {
+        float h=smoothstep(-22.0,-3.0,vHeight);
+        float edge=smoothstep(0.0,0.81,dot(normalize(vEye),normalize(vNormal)));
+        float fade=smoothstep(2.0,8.0,length(vEye));
+        vec3 rgb=mix(vec3(0.033,0.094,0.218),vec3(0.49,0.88,0.98),h*h);
+        gl_FragColor=vec4(rgb,edge*fade*.69);
+        #include <colorspace_fragment>
+      }
+    `
+  });
+  group.add(mesh);
+  return mesh;
+}
+
+function windward(kit, stone, lamps, shell){
+  const {Batch,colors,group}=kit;
+  const cloth=new Batch();
+  const clouds=cloudBelt(kit);
+  for(const s of [-1,1]){
+    // Jagged flanks frame the open span under the sails.
+    const flankZ=s===1 ? -8 : -15;
+    for(let j=0;j<10;j++){
+      const a=j*2.45,x=s*(14.5+Math.sin(a)*2.9),z=flankZ+Math.cos(a)*4.4;
+      const h=3.2+Math.sin(j*4.8+s)*3.6;
+      stone.column([x,h-16,z],.68,4.47,32,5,j%2?'#355574':'#23465c',[0,a,.07*s]);
+      stone.column([x-s*1.11,h+.37,z],.16,.71,1.68,5,'#598574');
+    }
+    shell.column([s*14,-13,flankZ],3.3,8,35,7,night);
+    const towers = [
+      [s*9.6,-1.03,-5.7],
+      [s*22,s===1 ? 4 : 1.85, 4+s*3],
+      [s*28,s===1 ? 1 : 7.2,23-s*2],
+    ];
+    for (let i=1;i<towers.length;i++) {
+      const [x,y,z]=towers[i];
+      const depth=i===2?107:82;
+      const at=(h)=>[x,y+h,z];
+      // Irregular fluted spires anchored deep in the mountainside.
+      stone.column(at(-depth/2),2.66,7.66,depth,7,'#26384c');
+      shell.column(at(-depth/2),3.23,8,depth,7,night);
+      for(let k=0;k<8;k++) {
+        const a=TAU*k/8, drop=1.86+3.8*Math.sin(k+i)**2;
+        const r=2.4+1.3*Math.sin(k*4)**2;
+        stone.column([x+r*Math.cos(a), y-12-drop,z+r*Math.sin(a)],.58,2.6,24,5,
+          ['#335368','#487080','#1f384e','#3c6271'][k%4],[.074*Math.sin(a),a,-.074*Math.cos(a)]);
+        for(let j=0;j<4;j++) {
+          stone.add(new THREE.OctahedronGeometry(1),j%2?'#488960':'#87aa5c',
+            [x+(r-.26)*Math.cos(a),y-drop-.24,z+(r-.26)*Math.sin(a)],
+            [.69,a+j,.3],[.41,1.2,.29]);
+        }
+      }
+      for(const [h,r,tint] of [[-.74,2.96,colors.gold],[-.42,3.11,night],[-.15,3.14,'#3f706b']]){
+        stone.column(at(h),r,r+.06,.31,9,tint);
+      }
+      stone.column(at(3.26),.115,.23,6.8,8,colors.brass);
+      lamps.add(new THREE.OctahedronGeometry(.34),day,at(6.78),origin,[.91,1.93,.91]);
+      shell.column(at(3.26),.15,.26,6.8,6,night);
+      for(const [j,tint] of ['#df3526','#f49c29'].entries()){
+        const strips=[];
+        for(let k=0;k<=18;k++){
+          const u=k/18, w=(1-u**3)*(j?.37:.77);
+          const p=h=>[x+u*(j?5.5:7.8),y+5.61-1.13*j+h+.86*u,z+.27*u];
+          strips.push([p(-w),p(w)]);
+        }
+        ribbon(cloth,strips,tint);
+      }
+      suspensionBridge(stone,lamps,shell,towers[i-1],towers[i],colors);
+    }
+  }
+  // Each flag's local displacement is pinned at its mast.
+  const flags=cloth.mesh('Wind pennants',true);
+  const coords=flags.geometry.attributes.position;
+  const original=coords.array.slice();
+  group.add(flags);
+  // The sails spin around a fixed axle, so their swept disk is the collider.
+  shell.column([0,9.58,-11.93],7.56,7.56,.56,20,night,forward);
+  return time=>{
+    clouds.position.x=2.4*Math.sin(time*.091);
+    clouds.position.y=.62*Math.cos(time*.184);
+    for (let k=0;k<coords.count;k++) {
+      const u=((k%108)/6|0)+(k%6===2||k%6>3?1:0);
+      const phase=.47*u+original[k*3+2]*.53-time*4.3;
+      coords.setY(k,original[k*3+1]+u*.038*Math.sin(phase));
+      coords.setZ(k,original[k*3+2]+u*.056*Math.cos(phase*.78));
+    }
+    coords.needsUpdate=true;
+  };
+}
+
+export function buildMountain(id,kit,colliders){
+  const {Batch,group}=kit;
+  const stone=new Batch(),lamps=new Batch(),shell=new Batch();
+  const animate=(id==='education'?library:windward)(kit,stone,lamps,shell);
+  const walls=shell.mesh(id+' approach collision');
+  walls.visible=false;
+  group.add(stone.mesh(id+' approach'),lamps.mesh(id+' illumination',true),walls);
+  colliders.push(walls);
+  return animate;
 }

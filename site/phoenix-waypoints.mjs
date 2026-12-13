@@ -3,6 +3,7 @@ import { Batch, colors, createKit, halo } from './phoenix-craft.mjs';
 import { EXHIBIT_NAMES } from './phoenix-exhibits.mjs';
 import { buildCoast } from './phoenix-coast.mjs';
 import { buildYards } from './phoenix-yards.mjs';
+import { buildApproach } from './phoenix-approaches.mjs';
 import { buildPeaks } from './phoenix-peaks.mjs';
 
 const depths = { about: 6, experience: 13, projects: 21, education: 18, skills: 12, contact: 32 };
@@ -180,6 +181,7 @@ export function createWaypoints(destinations) {
     const architecture = new THREE.Group();
     landing.add(architecture);
     const {items,animate} = builders[id](id,createKit(architecture));
+    const animateApproach = buildApproach(id,kit,colliders);
     landing.updateWorldMatrix(true,true);
     const exhibits = items.map((item,index)=>frameItem(item,landing,EXHIBIT_NAMES[id][index]));
     // Simple solid volumes for the stone walls behind the movable artwork.
@@ -209,7 +211,7 @@ export function createWaypoints(destinations) {
       map:halo,color:'#ffd982',size:.24,opacity:.84,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
     }));
     landing.add(dust);
-    stations.set(id,{landing,view,shadow,ripple,dust,exhibits,animate});
+    stations.set(id,{landing,view,shadow,ripple,dust,exhibits,animate,animateApproach});
   }
   group.updateMatrixWorld(true);
   let selectedStation, selectedIndex = -1, demo = -1, time = 0, arrivalTime = 0;
@@ -272,6 +274,7 @@ export function createWaypoints(destinations) {
         if (!close && !active) continue;
         station.dust.position.y = Math.sin(time*.61)*.44;
         station.dust.rotation.y = Math.sin(time*.25)*.15;
+        station.animateApproach(time);
         station.animate(time,active?selectedIndex:-1,active?demo:-1);
       }
     },

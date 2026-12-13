@@ -37,7 +37,7 @@ function compass(b, x, y, z, r, count, color) {
 
 // Sew each horizontal panel over bowed bamboo battens. The same surface
 // evaluation places the embroidered gold sigil on the curve of the canvas.
-function rigSail(b, x, y, z, width, height, side, crimson) {
+export function rigSail(b, x, y, z, width, height, side, crimson) {
   const sail = (u, v, lift = 0) => [
     x + side * width * ((u - .5) * (.59 + .41 * v) + .13 * v + .045 * sin(PI * v)),
     y - height * v + (u - .5) * width * (.21 + .07 * v) - .27 * sin(PI * u),
@@ -63,7 +63,7 @@ function rigSail(b, x, y, z, width, height, side, crimson) {
   }
 }
 
-function lantern(b, lights, x, y, z, r) {
+export function lantern(b, lights, x, y, z, r) {
   b.column([x, y + r * 1.44, z], .045, .045, r * 1.4, 5, bronze);
   lights.column([x, y, z], r * .83, r, r * 1.65, 8, amber);
   for (const sign of [-1, 1]) b.column([x, y + sign * r * .94, z], r * .89, r * 1.04, r * .28, 8, bronze);

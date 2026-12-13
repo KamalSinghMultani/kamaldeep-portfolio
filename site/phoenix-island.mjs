@@ -7,7 +7,8 @@ import { prepareIsland, createPhoenixVisual } from './phoenix-model.mjs';
 import { readFlightCommands } from './phoenix-input.mjs';
 import { DESTINATIONS, createJourney, nearestDestination, landingAvailability, requestLanding, requestDeparture, updateJourney, cancelLanding, resetJourney } from './phoenix-journey.mjs';
 import { createWaypoints } from './phoenix-waypoints.mjs';
-import { plotRoute, distance } from './phoenix-route.mjs';
+import { islandSky } from './phoenix-approaches.mjs';
+import { plotRoute, distance, onApproach } from './phoenix-route.mjs';
 import { createExhibitGuide, STATION_NAMES } from './phoenix-exhibits.mjs';
 
 const $ = id => document.getElementById(id);
@@ -19,7 +20,7 @@ const pointer = { turn: 0, climb: 0, forward: 0, boost: false, vertical: 0, acti
 const heldTouch = new Map();
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#050b25');
-scene.fog = new THREE.FogExp2('#081530', .00065);
+scene.fog = new THREE.FogExp2('#1b4162', .00165);
 const camera = new THREE.PerspectiveCamera(57, innerWidth / innerHeight, .2, 2200);
 const actor = new THREE.Group();
 actor.name = 'PhoenixPilot'; scene.add(actor);
@@ -28,8 +29,10 @@ const cameraFocus = new THREE.Vector3(0, 28, 0);
 const desiredCamera = new THREE.Vector3(), desiredFocus = new THREE.Vector3();
 const actorRotation = new THREE.Euler(0, 0, 0, 'YXZ');
 const progress = { island: 0, phoenix: 0 };
-const arrival = DESTINATIONS[0];
-const spawn = { position: { ...arrival.position, y: arrival.position.y + arrival.approachHeight }, yaw: arrival.targetYaw };
+const params = new URLSearchParams(location.search);
+const arrival = DESTINATIONS.find(stop => stop.id === params.get('start')) || DESTINATIONS[0];
+const spawn = { position: onApproach(arrival,34), yaw: arrival.targetYaw };
+let tour;
 const flight = createFlightState({ ...spawn, worldRadius: 360, maximumAltitude: 180, bodyRadius: 1.2 });
 const journey = createJourney();
 const visited = new Set();
@@ -354,6 +357,12 @@ function loop(now) {
   if (elapsed > 0) frameMilliseconds = THREE.MathUtils.lerp(frameMilliseconds, elapsed * 1000, .15);
   const dt = Math.min(elapsed, .2);
   previousTime = now;
+  if (tour) {
+    const playing = tour(dt,camera,actor,phoenix,waypoints,lantern);
+    renderer.render(scene,camera);
+    if (playing) frame=requestAnimationFrame(loop);
+    return;
+  }
   if (loaded) {
     if (started && !paused) {
       if (journey.phase === 'flying') stepFlight(flight, readInput(), dt);
@@ -469,7 +478,7 @@ async function initialize() {
     }),
   ]);
   const { root: islandRoot, solid } = prepareIsland(islandAsset, DESTINATIONS);
-  scene.add(islandRoot);
+  scene.add(islandRoot,islandSky(islandRoot));
   waypoints = createWaypoints(DESTINATIONS); scene.add(waypoints.group);
   collision = createCollisionWorld([...solid, ...waypoints.colliders]);
   resumeSections = new Map(resume.sections.map(section => [section.id, section]));
@@ -490,7 +499,12 @@ async function initialize() {
   // Warm the real skinned/material shaders before accepting flight input.
   // Otherwise a first-flight shader stall can consume most of a held gesture.
   await renderer.compileAsync(scene, camera);
-  loaded = true; app.dataset.status = 'ready'; app.dataset.mode = 'intro';
+  const preview=params.get('tour');
+  if (preview!==null) {
+    const {createTour}=await import('./phoenix-tour.mjs');
+    tour=createTour(preview,reduced.matches,wake);
+  }
+  loaded = true; app.dataset.status = 'ready'; app.dataset.mode = tour ? 'tour' : 'intro';
   canvas.dataset.animation = phoenix.clip.name; canvas.dataset.camera = 'overview';
   $('flight-start').disabled = false; $('start-label').textContent = 'Take flight';
   $('load-status').textContent = coarse.matches ? 'The stick moves and turns. ↑ / ↓ move straight up and down. Release to hover.' : 'W/S forward/back · A/D sideways · ←/→ turn · Space/C up/down. Release to hover.';

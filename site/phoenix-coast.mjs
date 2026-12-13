@@ -183,7 +183,7 @@ function moonGate(kit) {
 
 // The lantern roof sweeps upward at its eight hips. Tiles follow the curve,
 // exposing a brass undersurface where the eaves turn up at the corners.
-function tiledRoof(batch, y, z, radius, height) {
+export function tiledRoof(batch, y, z, radius, height) {
   const steps = 8;
   const tile = (i, t) => {
     const a = tau * i / (8 * steps) + PI / 8;

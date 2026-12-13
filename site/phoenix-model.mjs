@@ -10,7 +10,8 @@ export function prepareIsland(asset, destinations = []) {
   const solid = [];
   asset.scene.traverse(object => {
     if (!object.isMesh) return;
-    if (/palmier-feuilles|palmier-tronc|maison-light|ile-nuage/.test(object.name) && destinations.length) {
+    if (/ile-o_|ile-ecume/.test(object.name)) object.renderOrder=-3;
+    if (/palmier-feuilles|palmier-tronc|maison-light|ile-nuage|_roc_0|phare-light/.test(object.name) && destinations.length) {
       // Each imported mesh covers the whole island. Clear only the triangles
       // crossing a new floor or the line of sight to its inspection camera.
       const geometry = object.geometry;
@@ -20,10 +21,19 @@ export function prepareIsland(asset, destinations = []) {
       const closest = new THREE.Vector3();
       const clearings = destinations.flatMap(({position, targetYaw, id}) => {
         const center = (x,y,z) => new THREE.Vector3(x,y,z).applyAxisAngle(new THREE.Vector3(0,1,0),-targetYaw).add(position);
-        if (/maison-light/.test(object.name)) return id === 'about' ? [[center(0,2,-6), 3]] : [];
         if (/ile-nuage/.test(object.name)) return id === 'skills' ? [[center(0,6,1), 26]] : [];
+        // The old beacon is part of the shared rock mesh. Retire its shaft
+        // and lens together, keeping the original headland beneath the new light.
+        if (/_roc_0|phare-light/.test(object.name)) {
+          return id==='contact' ? [14,20,26,30].map(y=>[new THREE.Vector3(86,y,-74),4.4]) : [];
+        }
+        if (/maison-light/.test(object.name)) return id === 'about' ? [[center(0,2,-6), 3]] : [];
+        if (id === 'contact') return [[center(10,6,25), 18]];
+        if (id === 'education') return [[center(0,0,-3), 18]];
+        if (id === 'about' || id === 'projects') {
+          return [-10,6,22,38].map(z=>[center(0,4,z),id==='about'?18:14]);
+        }
         if (/palmier-tronc/.test(object.name)) {
-          if (id === 'projects') return [[center(0,4,1), 8]];
           if (id === 'experience') return [[center(0,7,13), 10]];
           return [];
         }
@@ -34,7 +44,8 @@ export function prepareIsland(asset, destinations = []) {
         triangle.a.fromBufferAttribute(vertices, indices[i]).applyMatrix4(object.matrixWorld);
         triangle.b.fromBufferAttribute(vertices, indices[i+1]).applyMatrix4(object.matrixWorld);
         triangle.c.fromBufferAttribute(vertices, indices[i+2]).applyMatrix4(object.matrixWorld);
-        if (clearings.some(([center, radius]) => triangle.closestPointToPoint(center, closest).distanceToSquared(center) < radius ** 2)) continue;
+        const base = /_roc_0/.test(object.name) && Math.max(triangle.a.y,triangle.b.y,triangle.c.y)<11.4;
+        if (!base && clearings.some(([center, radius]) => triangle.closestPointToPoint(center, closest).distanceToSquared(center) < radius ** 2)) continue;
         visible.push(indices[i], indices[i+1], indices[i+2]);
       }
       geometry.setIndex(visible);

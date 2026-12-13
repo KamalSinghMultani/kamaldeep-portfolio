@@ -6,16 +6,35 @@ const approach = destination => ({
   id: destination.id, name: destination.landmark,
 });
 
-// Each bend was surveyed against the normalized island. The two coastal
-// flights follow the shore; the hillside traverse climbs before crossing rock.
+export function onApproach(stop, offset, height=stop.approachHeight) {
+  const {position, targetYaw}=stop;
+  return {
+    x:position.x-offset*Math.sin(targetYaw),
+    y:position.y+height,
+    z:position.z+offset*Math.cos(targetYaw),
+  };
+}
+
+// Each stop branches off the trail at the mouth of its approach. Reuse
+// that exact junction in both directions so passing flights skip the spur.
+function visit(index, name, offset) {
+  const stop=DESTINATIONS[index];
+  const junction={name,...onApproach(stop,offset)};
+  return [junction,approach(stop),junction];
+}
+
 export const ISLAND_TRAIL = Object.freeze([
-  approach(DESTINATIONS[0]), pass('Western headland', -137, 24, -48), pass('Terrace inlet', -118, 32, 39),
-  approach(DESTINATIONS[1]), pass('Southern cove', 5, 48, 75),
-  approach(DESTINATIONS[2]), pass('Hillside ascent', 9, 85, -9), pass('Hut overlook', -20, 110, 2),
-  approach(DESTINATIONS[3]), pass('Spire saddle', -66, 121, -30),
-  approach(DESTINATIONS[4]), pass('Northern ridge', -14, 120, -80), pass('Lighthouse approach', 48, 77, -98),
-  approach(DESTINATIONS[5]), pass('Outer reef', 63, 50, -117), pass('Northern shore', -32, 43, -127),
-  pass('Western inlet', -112, 34, -121),
+  ...visit(0,'Waterfall passage',50),
+  pass('Western headland',-150,30,36), pass('Southern inlet',-98,26,152),
+  pass('Outer harbour',-21,16,181), ...visit(1,'Lantern channel',58),
+  pass('Southern cove',54,36,146), pass('Eastern rise',84,55,91),
+  ...visit(2,'Forge entrance',56), pass('Hillside ascent',85,93,57),
+  pass('Hut overlook',-20,110,33), pass('Library descent',-72,111,53),
+  ...visit(3,'Reading gallery',50), pass('Spire saddle',-121,128,16),
+  pass('Cloud bank',-106,134,-99), ...visit(4,'Windward pass',53),
+  pass('Northern ridge',8,118,-119), pass('Lighthouse approach',49,49,-137),
+  ...visit(5,'Basalt causeway',60), pass('Outer reef',128,36,-160),
+  pass('Northern shore',-55,43,-156), pass('Western inlet',-187,37,-104), pass('Quay bend',-164,24,-36),
 ].map(Object.freeze));
 
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -25,6 +44,11 @@ function walkTrail(start, end, direction) {
   let length = 0;
   while (start !== end) {
     start = (start + direction + ISLAND_TRAIL.length) % ISLAND_TRAIL.length;
+    if (points.at(-2) === ISLAND_TRAIL[start]) {
+      const detour=points.pop();
+      length-=distance(points.at(-1),detour);
+      continue;
+    }
     length += distance(points.at(-1), ISLAND_TRAIL[start]);
     points.push(ISLAND_TRAIL[start]);
   }
@@ -34,6 +58,13 @@ function walkTrail(start, end, direction) {
 export function plotRoute(position, destinationId, clip) {
   const end = ISLAND_TRAIL.findIndex(point => point.id === destinationId);
   if (end < 0) return [];
+  const stop=DESTINATIONS.find(s=>s.id===destinationId);
+  const dx=position.x-stop.position.x, dz=position.z-stop.position.z;
+  const along=dz*Math.cos(stop.targetYaw)-dx*Math.sin(stop.targetYaw);
+  const across=dx*Math.cos(stop.targetYaw)+dz*Math.sin(stop.targetYaw);
+  if (along>=0 && along<=60 && Math.abs(across)<7 && !clip(position,ISLAND_TRAIL[end],1.2).hit) {
+    return [ISLAND_TRAIL[end]];
+  }
   const joins = ISLAND_TRAIL.map((point, index) => ({ point, index, distance: distance(position, point) }));
   joins.sort((a, b) => a.distance - b.distance);
   // A visitor can leave the route anywhere. Rejoin at an accessible landmark.
