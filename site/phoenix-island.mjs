@@ -42,7 +42,7 @@ const visited = new Set();
 let selectedDestination = arrival.id;
 let course = [], legOrigin = { ...spawn.position };
 let nextRouteCheck = 0;
-let exhibit = null, cameraSettled = false;
+let exhibit = null, cameraSettled = false, preparedStation = null;
 const pickRay = new THREE.Raycaster();
 const screenPoint = new THREE.Vector2();
 const cameraAnchor = new THREE.Vector3();
@@ -87,21 +87,27 @@ function updateActor() {
   actor.quaternion.setFromEuler(actorRotation);
 }
 
+// Use the same framing on both sides of touchdown, including portrait screens.
+function frameLandmark(view) {
+  desiredCamera.copy(view.cameraPosition);
+  desiredFocus.copy(view.position);
+  if (camera.aspect >= 1.26) return 48;
+  const scale = Math.min(1.45, 1.26 / camera.aspect);
+  desiredCamera.sub(desiredFocus).multiplyScalar(scale).add(desiredFocus);
+  const distance = desiredCamera.distanceTo(desiredFocus);
+  return THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(11.6 / (distance * camera.aspect))), 48, 84);
+}
+
 function updateCamera(dt, snap = false) {
   if (journey.phase === 'reading' && exhibit) {
     const wide = guide.index < 0;
     const width = Math.max(1, canvas.clientWidth), height = Math.max(1, canvas.clientHeight);
     const narrow = width <= 550 && height > 490;
     const blend = quiet || snap ? 1 : 1 - Math.exp(-5 * dt);
-    desiredFocus.copy(exhibit.aim || exhibit.position);
-    desiredCamera.copy(exhibit.cameraPosition);
-    let fov = wide ? 48 : narrow ? 61 : 47;
-    if (wide && camera.aspect < 1.26) {
-      // A longer arm would back through the trees behind the shipyard.
-      const scale = Math.min(1.45, 1.26 / camera.aspect);
-      desiredCamera.sub(desiredFocus).multiplyScalar(scale).add(desiredFocus);
-      const distance = desiredCamera.distanceTo(desiredFocus);
-      fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(11.6 / (distance * camera.aspect))), 48, 84);
+    const fov = wide ? frameLandmark(exhibit) : narrow ? 61 : 47;
+    if (!wide) {
+      desiredFocus.copy(exhibit.aim);
+      desiredCamera.copy(exhibit.cameraPosition);
     }
     camera.fov += (fov - camera.fov) * blend;
     const shiftX = wide || narrow ? 0 : width < 760 ? -.216 : -.15;
@@ -128,7 +134,7 @@ function updateCamera(dt, snap = false) {
       Math.abs(camera.view.offsetX-width*shiftX) < .1 && Math.abs(camera.view.offsetY-height*shiftY) < .1;
     return;
   }
-  if (camera.view?.enabled) camera.clearViewOffset();
+  if (camera.view?.enabled && journey.phase !== 'landing') camera.clearViewOffset();
   if (!started || overview) {
     const drift = !started && !quiet ? Math.sin(introClock * .04) * .045 : 0;
     const fit = Math.max(1, .85 / camera.aspect);
@@ -138,13 +144,17 @@ function updateCamera(dt, snap = false) {
     desiredFocus.set(0, 28, 0);
   } else {
     updateCameraRig(chase, flight, dt, { aspect: camera.aspect, collision: collision?.clipCamera }, snap);
+    camera.fov = chase.fov;
     if (journey.phase === 'landing' && !quiet) {
       // Settle into the landmark framing during the descent, before the
       // exhibit opens. Keep the pilot in view when crossing an overhang.
       const view = waypoints.getView(journey.destination.id);
-      const t = THREE.MathUtils.smoothstep(journey.progress, .38, 1);
-      cameraPosition.copy(chase.position).lerp(view.cameraPosition,t);
-      cameraFocus.copy(chase.focus).lerp(view.position,t);
+      const t = THREE.MathUtils.smoothstep(journey.progress, 0, 1);
+      camera.fov = THREE.MathUtils.lerp(chase.fov,frameLandmark(view),t);
+      const width = Math.max(1,canvas.clientWidth), height = Math.max(1,canvas.clientHeight);
+      camera.setViewOffset(width,height,0,height*.035*t,width,height);
+      cameraPosition.copy(chase.position).lerp(desiredCamera,t);
+      cameraFocus.copy(chase.focus).lerp(desiredFocus,t);
     } else if (journey.phase === 'takingOff' && !quiet) {
       const t = THREE.MathUtils.smoothstep(journey.progress, 0, 1);
       cameraPosition.copy(returnEye).lerp(chase.position, t);
@@ -156,7 +166,7 @@ function updateCamera(dt, snap = false) {
       cameraAnchor.copy(flight.position); cameraAnchor.y += .4;
       cameraPosition.copy(collision.clipCamera(cameraAnchor,cameraPosition,.25).position);
     }
-    camera.up.copy(chase.up); camera.fov = chase.fov;
+    camera.up.copy(chase.up);
     camera.position.copy(cameraPosition); camera.lookAt(cameraFocus); camera.updateProjectionMatrix();
     return;
   }
@@ -193,6 +203,7 @@ function updateHUD() {
   updateCourse();
   const nearby = landingAvailability(journey, flight);
   const showLanding = journey.phase === 'flying' && !paused && !overview && nearby.horizontalDistance < 24 && Math.abs(nearby.verticalDistance) < 30;
+  if (showLanding) prepareResume(nearby.destination);
   $('landing-action').hidden = !showLanding;
   $('flight-land').disabled = !nearby.canLand;
   $('flight-land').textContent = nearby.destination ? `Land at ${STATION_NAMES[nearby.destination.id]}` : 'Land';
@@ -309,10 +320,17 @@ function openResume() {
   visited.add(section.id);
   $('destination-list').querySelector(`[data-destination="${section.id}"]`).dataset.visited = 'true';
   clearInput(); app.dataset.mode = 'reading';
-  const index = DESTINATIONS.indexOf(journey.destination);
-  const remaining = [...DESTINATIONS.slice(index + 1), ...DESTINATIONS.slice(0, index)];
-  guide.open(journey.destination, section, remaining.find(stop => !visited.has(stop.id)));
+  guide.open();
+  preparedStation = null;
   updateHUD();
+}
+
+function prepareResume(destination) {
+  if (preparedStation === destination) return;
+  preparedStation = destination;
+  const index = DESTINATIONS.indexOf(destination);
+  const remaining = [...DESTINATIONS.slice(index + 1), ...DESTINATIONS.slice(0, index)];
+  guide.prepare(destination, resumeSections.get(destination.id), remaining.find(stop => !visited.has(stop.id)));
 }
 
 function applyJourneyPose() {
@@ -330,10 +348,13 @@ function land() {
   if (!requestLanding(journey, flight, undefined, { resolveMotion: collision.constrainMotion })) {
     feedback(journey.lastError); canvas.focus({ preventScroll: true }); return;
   }
-  clearInput(); showDestinations(false); showCredits(false);
-  selectDestination(journey.destination);
+  if (!$('flight-credits').hidden) showCredits(false);
+  prepareResume(journey.destination);
   waypoints.setRoute([]);
-  applyJourneyPose(); app.dataset.mode = 'landing'; updateHUD(); wake();
+  applyJourneyPose();
+  app.dataset.mode = 'landing';
+  selectDestination(journey.destination);
+  wake();
 }
 
 function leaveResume(nextStop) {
@@ -376,6 +397,7 @@ function loop(now) {
     const playing = tour(dt,camera,actor,phoenix,waypoints,lantern);
     renderer.render(scene,camera);
     if (playing) frame=requestAnimationFrame(loop);
+    else previousTime = null;
     return;
   }
   if (loaded) {
@@ -418,8 +440,9 @@ function loop(now) {
 }
 
 function wake() {
-  cancelAnimationFrame(frame); frame = 0; previousTime = null;
-  if (!hidden && !failed) frame = requestAnimationFrame(loop);
+  // Input and dialog events can fire inside a frame. Preserve the timebase.
+  if (hidden || paused) previousTime = null;
+  if (!frame && !hidden && !failed) frame = requestAnimationFrame(loop);
 }
 
 function resize() {
@@ -433,7 +456,7 @@ function resize() {
 
 function pause(value) {
   if (!started || failed || journey.phase === 'reading') return;
-  paused = value; clearInput();
+  paused = value; previousTime = null; clearInput();
   $('pause-panel').hidden = !paused;
   $('flight-pause').textContent = paused ? 'Resume' : 'Pause';
   $('flight-pause').setAttribute('aria-pressed', String(paused));
@@ -496,8 +519,8 @@ async function initialize() {
     }),
   ]);
   const { root: islandRoot, solid } = prepareIsland(islandAsset, DESTINATIONS);
-  scene.add(islandRoot,islandSky(islandRoot));
-  waypoints = createWaypoints(DESTINATIONS); scene.add(waypoints.group);
+  waypoints = createWaypoints(DESTINATIONS);
+  scene.add(islandRoot,islandSky(islandRoot,waypoints.clock),waypoints.group);
   collision = createCollisionWorld([...solid, ...waypoints.colliders]);
   resumeSections = new Map(resume.sections.map(section => [section.id, section]));
   for (const destination of DESTINATIONS) {
@@ -510,13 +533,23 @@ async function initialize() {
     button.addEventListener('click', () => selectDestination(destination));
     item.append(button); $('destination-list').append(item);
   }
+  // Lay out the first landmark offscreen before flight, including its fonts.
+  prepareResume(arrival);
   flight.config.resolveMotion = collision.constrainMotion;
   resetFlight(flight);
   phoenix = createPhoenixVisual(birdAsset); actor.add(phoenix.group);
   updateActor(); phoenix.reset();
-  // Warm the real skinned/material shaders before accepting flight input.
-  // Otherwise a first-flight shader stall can consume most of a held gesture.
+  // Prime the perched skeleton, mantle, ripple and shadow while loading.
+  // Use the real canvas format so WebGL can reuse the compiled programs.
+  waypoints.focusExhibit(arrival.id);
+  waypoints.animate(0,flight.position);
+  phoenix.update(0,0,1);
   await renderer.compileAsync(scene, camera);
+  renderer.setViewport(0,0,4,4);
+  renderer.render(scene,camera);
+  renderer.setViewport(0,0,canvas.clientWidth,canvas.clientHeight);
+  phoenix.reset();
+  waypoints.focusExhibit(null);
   const preview=params.get('tour');
   if (preview!==null) {
     const {createTour}=await import('./phoenix-tour.mjs');

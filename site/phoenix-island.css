@@ -128,6 +128,12 @@ dialog.resume-panel {
   background: transparent;
   color: var(--white);
 }
+/* Lay out the next station on approach, before the modal takes focus. */
+dialog.resume-panel[data-view="landmark"]:not([open]) {
+  display: block;
+  visibility: hidden;
+  pointer-events: none;
+}
 .resume-panel::backdrop { background: transparent; }
 #exhibit-world { position: absolute; inset: 0; touch-action: manipulation; }
 .exhibit-dock {

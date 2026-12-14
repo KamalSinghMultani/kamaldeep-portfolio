@@ -19,7 +19,6 @@ const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const finitePosition = position => position && [position.x, position.y, position.z].every(Number.isFinite);
 const angleDifference = value => ((value + Math.PI) % TAU + TAU) % TAU - Math.PI;
-const ease = value => value * value * (3 - 2 * value);
 
 export function createJourney(options = {}) {
   const journey = {
@@ -79,7 +78,8 @@ export function landingAvailability(journey, pilot, destinationId) {
 }
 
 function curvePoint(transition, progress) {
-  const t = ease(progress), inverse = 1 - t;
+  // The cubic already eases in. Double easing left the bird hanging in place.
+  const t = progress + .38 * progress * progress * (1 - progress), inverse = 1 - t;
   const [a, b, c, d] = transition.points;
   const weights = [inverse ** 3, 3 * inverse * inverse * t, 3 * inverse * t * t, t ** 3];
   const position = { x: 0, y: 0, z: 0 };
@@ -98,14 +98,27 @@ function curvePoint(transition, progress) {
 
 function pathIsClear(journey, transition, resolveMotion) {
   if (!resolveMotion) return true;
-  let previous = transition.points[0];
-  for (let index = 1; index <= 48; index++) {
-    const next = curvePoint(transition, index / 48).position;
-    const result = resolveMotion(previous, next, journey.options.bodyRadius);
-    if (!finitePosition(result?.position) || result.hit || result.startedPenetrating || distance(result.position, next) > .001) return false;
-    previous = next;
+  const mid = (a,b) => ({ x:(a.x+b.x)/2, y:(a.y+b.y)/2, z:(a.z+b.z)/2 });
+  // A cubic lies inside its control hull. Enclose each arc in an inflated
+  // swept sphere, subdividing near obstacles instead of sampling 48 times.
+  function sweep(a,b,c,d,depth) {
+    const length = distance(a,d);
+    function deviation(p) {
+      const u = length ? clamp(((p.x-a.x)*(d.x-a.x)+(p.y-a.y)*(d.y-a.y)+(p.z-a.z)*(d.z-a.z))/(length*length),0,1) : 0;
+      return Math.hypot(p.x-a.x-u*(d.x-a.x),p.y-a.y-u*(d.y-a.y),p.z-a.z-u*(d.z-a.z));
+    }
+    const margin = Math.max(deviation(b),deviation(c));
+    if (margin < .65 || depth === 6) {
+      const hit = resolveMotion(a,d,journey.options.bodyRadius + margin);
+      if (!finitePosition(hit?.position)) return false;
+      if (!hit.hit && !hit.startedPenetrating && distance(hit.position,d) <= .001) return true;
+      if (depth === 6 || margin < .00001) return false;
+    }
+    const ab = mid(a,b), bc = mid(b,c), cd = mid(c,d);
+    const left = mid(ab,bc), right = mid(bc,cd), center = mid(left,right);
+    return sweep(a,ab,left,center,depth+1) && sweep(center,right,cd,d,depth+1);
   }
-  return true;
+  return sweep(...transition.points,0);
 }
 
 function beginTransition(journey, pilot, destination, phase, points, duration, resolveMotion) {
@@ -143,7 +156,11 @@ export function requestLanding(journey, pilot, destinationId, { resolveMotion } 
   const start = { ...pilot.position };
   const target = { ...destination.position, y: destination.position.y + destination.landingHeight };
   const overhead = Math.max(start.y, destination.position.y + destination.approachHeight);
-  const points = [start, { ...start, y: overhead }, { ...target, y: overhead }, target];
+  const entering = overhead === start.y;
+  const points = [start, {
+    x: start.x + (target.x-start.x)*.25, z: start.z + (target.z-start.z)*.25,
+    y: entering ? start.y - (start.y-target.y)*.23 : overhead,
+  }, { ...target, y: entering ? start.y - (start.y-target.y)*.57 : overhead }, target];
   return beginTransition(journey, pilot, destination, 'landing', points, journey.options.landingDuration, resolveMotion);
 }
 

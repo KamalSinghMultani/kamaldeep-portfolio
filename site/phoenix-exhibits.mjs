@@ -189,7 +189,7 @@ export function createExhibitGuide({ onInspect, onNextStop, onPick, onDemonstrat
       }
     },
     inspect,
-    open(destination, section, nextDestination) {
+    prepare(destination, section, nextDestination) {
       stationId = destination.id;
       records = getExhibitRecords(section);
       nextStop = nextDestination;
@@ -197,7 +197,6 @@ export function createExhibitGuide({ onInspect, onNextStop, onPick, onDemonstrat
       byId('resume-eyebrow').textContent = `${STATION_NAMES[stationId]} / ${destination.name}`;
       byId('exhibit-route').hidden = !nextStop;
       if (nextStop) byId('exhibit-route').textContent = `Set course for ${STATION_NAMES[nextStop.id]} ↗`;
-      if (!panel.open) panel.showModal();
       byId('landmark-section').textContent = destination.name;
       byId('landmark-title').textContent = STATION_NAMES[stationId];
       byId('next-landmark').hidden = !nextStop;
@@ -213,7 +212,12 @@ export function createExhibitGuide({ onInspect, onNextStop, onPick, onDemonstrat
         button.addEventListener('click',()=>inspect(i));
         return button;
       }));
-      showLandmark();
+      index = -1;
+      presentScene(true);
+    },
+    open() {
+      if (!panel.open) panel.showModal();
+      onInspect(stationId,-1);
     },
   };
 }
