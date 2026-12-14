@@ -28,7 +28,7 @@ export const ISLAND_TRAIL = Object.freeze([
   pass('Western headland',-150,30,36), pass('Southern inlet',-98,26,152),
   pass('Outer harbour',-21,16,181), ...visit(1,'Lantern channel',58),
   pass('Southern cove',54,36,146), pass('Eastern rise',84,55,91),
-  ...visit(2,'Forge entrance',56), pass('Hillside ascent',85,93,57),
+  ...visit(2,'Forge entrance',DESTINATIONS[2].approachStart), pass('Hillside ascent',85,93,57),
   pass('Hut overlook',-20,110,33), pass('Library descent',-72,111,53),
   ...visit(3,'Reading gallery',50), pass('Spire saddle',-121,128,16),
   pass('Cloud bank',-106,134,-99), ...visit(4,'Windward pass',53),
@@ -62,7 +62,7 @@ export function plotRoute(position, destinationId, clip) {
   const dx=position.x-stop.position.x, dz=position.z-stop.position.z;
   const along=dz*Math.cos(stop.targetYaw)-dx*Math.sin(stop.targetYaw);
   const across=dx*Math.cos(stop.targetYaw)+dz*Math.sin(stop.targetYaw);
-  if (along>=0 && along<=60 && Math.abs(across)<7 && !clip(position,ISLAND_TRAIL[end],1.2).hit) {
+  if (along>=0 && along<=(stop.approachStart ?? 60) && Math.abs(across)<7 && !clip(position,ISLAND_TRAIL[end],1.2).hit) {
     return [ISLAND_TRAIL[end]];
   }
   const joins = ISLAND_TRAIL.map((point, index) => ({ point, index, distance: distance(position, point) }));

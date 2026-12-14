@@ -34,7 +34,7 @@ const actorRotation = new THREE.Euler(0, 0, 0, 'YXZ');
 const progress = { island: 0, phoenix: 0 };
 const params = new URLSearchParams(location.search);
 const arrival = DESTINATIONS.find(stop => stop.id === params.get('start')) || DESTINATIONS[0];
-const spawn = { position: onApproach(arrival,34), yaw: arrival.targetYaw };
+const spawn = { position: onApproach(arrival,arrival.approachStart ?? 34), yaw: arrival.targetYaw };
 let tour;
 const flight = createFlightState({ ...spawn, worldRadius: 360, maximumAltitude: 180, bodyRadius: 1.2 });
 const journey = createJourney();
@@ -429,7 +429,7 @@ function loop(now) {
     if (hudClock >= .1 && journey.phase !== 'reading') { updateHUD(); hudClock = 0; }
   }
   if (loaded && !paused) {
-    waypoints.animate(dt, flight.position, quiet);
+    waypoints.animate(dt, flight.position, quiet, camera.position);
     const nearest = journey.destination || nearestDestination(flight.position).destination;
     lantern.position.copy(waypoints.getView(nearest.id).position);
     lantern.position.y += 2;

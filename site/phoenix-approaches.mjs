@@ -53,10 +53,15 @@ function channel(kit, id, clock, level) {
           c+=vec3(.25,.62,.86)*(v*.18+shine*.43)+vec3(.9,.63,.32)*exp(-abs(x-3.8))*shine;
         #else
           c=c*.46+vec3(.06,.47,.48)*shine*.34;
+          float wash=abs(p.y-47.8+.76*(v-.5));
+          c+=vec3(.15,.75,.79)*exp(-.54*wash)*(.22+v+shine);
           float pool=length(vec2(abs(p.x)-7.23,min(min(abs(p.y+3.75),abs(p.y-15.25)),abs(p.y-33.25))));
           c+=vec3(.13,.59,.64)*(1.-smoothstep(.38,2.1,pool))*(.64+v+.32*cos(pool*11.-clock*5.));
         #endif
         float alpha=1.-smoothstep(.69,1.,length(vec2(p.x/35.,(p.y-14.)/53.)));
+        #ifdef PROJECTS
+          alpha*=1.-smoothstep(49.7,50.6,p.y);
+        #endif
         gl_FragColor=vec4(c,alpha);
         #include <colorspace_fragment>
       }`
@@ -642,14 +647,207 @@ function buildForgeDrive({group},solid,clock) {
   };
 }
 
+// A broad upper fall spills into a short pool at the tunnel mouth. The lower
+// fall keeps spilling down the cliff even when the upper current divides.
+function forgeCascade({group,glow},{body,solid,lights,level,clock,motion}) {
+  const opening={value:0};
+  const pilotLocal=new T.Vector3(), eyeLocal=new T.Vector3();
+  group.updateWorldMatrix(true,false);
+  const frame=group.matrixWorld.clone().invert();
+  motion.push((time,pilot,eye)=>{
+    // Hold the opening until the entire chase arm clears the sheet. Derive
+    // it from position so hovering, reversing and reduced motion also work.
+    pilotLocal.copy(pilot).applyMatrix4(frame);
+    eyeLocal.copy(eye).applyMatrix4(frame);
+    // An island overview is not a chase camera and should never reveal it.
+    if(eyeLocal.distanceToSquared(pilotLocal)>48*48)eyeLocal.copy(pilotLocal);
+    const dz=eyeLocal.z-pilotLocal.z;
+    const u=dz ? T.MathUtils.clamp((46-pilotLocal.z)/dz,0,1) : 0;
+    eyeLocal.lerpVectors(pilotLocal,eyeLocal,u);
+    const along=Math.abs(eyeLocal.z-46);
+    const across=Math.max(0,Math.abs(eyeLocal.x)-8,Math.abs(eyeLocal.y-7)-8);
+    opening.value=1-T.MathUtils.smoothstep(Math.hypot(along,across*1.6),4,18);
+  });
+
+  const uniforms={clock,opening,grain:{value:noise}};
+  const water=new T.ShaderMaterial({
+    uniforms,side:T.DoubleSide,
+    vertexShader:`
+      uniform float clock,opening;
+      varying vec3 flow;
+      varying float edge;
+      void main(){
+        float side=gl_InstanceID%2==0?-1.:1.;
+        bool upper=gl_InstanceID<2;
+        float u=uv.x, t=1.-uv.y, fall=sqrt(t);
+        float phase=side*u*28.+clock*.92;
+        float arch=smoothstep(.01,.43,t);
+        float curl=.34*sin(19.*fall+clock*2.1+side)+.14*sin(31.*fall+clock*3.7);
+        float rim=opening*arch*(10.7+curl-1.67*smoothstep(.69,1.,t));
+        float width=upper?13.4:10.6;
+        float x=mix(upper?rim-.12:-.17,width+fall*1.15,u);
+        float y=upper?20.5-23.*t:-2.15-45.*t;
+        float z=upper?43.85+4.15*fall:49.74+5.*fall;
+        x+=fall*.32*sin(phase+fall*6.)*smoothstep(0.,.11,u);
+        z+=.24*cos(phase+fall*5.)+.37*cos(phase*.36)+.11*sin(phase*3.);
+        edge=upper?opening*arch:0.;
+        flow=vec3(u*side,fall,t);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(side*x,y,z,1.);
+      }`,
+    fragmentShader:`
+      uniform sampler2D grain;
+      uniform float clock;
+      varying vec3 flow;
+      varying float edge;
+      void main(){
+        float u=flow.x,t=flow.z;
+        float v=flow.y-clock*.79;
+        float warp=texture2D(grain,vec2(u*.27,v*.052)).r-.5;
+        float s=u+warp*.023+.005*sin(8.*v+u*12.);
+        float folds=texture2D(grain,vec2(s*.21,flow.y*.019-clock*.009)).r;
+        float strands=texture2D(grain,vec2(s*1.08,v*.048)).r;
+        float flecks=texture2D(grain,vec2(s*1.67,v*.34)).r;
+        float streak=smoothstep(.52,.96,strands+.23*warp);
+        float spray=smoothstep(.72,.98,flecks)*smoothstep(.37,.9,strands);
+        float foam=smoothstep(.71,1.,t+.18*warp)+.7*(1.-smoothstep(.0,.18,t));
+        float lip=edge*(1.-smoothstep(.0,.095,abs(u)));
+        vec3 c=mix(vec3(.003,.049,.115),vec3(.02,.56,.57),folds*.77+strands*.32);
+        c+=vec3(.09,.5,.59)*(streak+.28*warp+.34*t);
+        c+=vec3(.64,.92,1.)*(foam*.46+lip*.77+.5*spray+.25*streak*streak);
+        gl_FragColor=vec4(c,1.);
+        #include <colorspace_fragment>
+      }`
+  });
+  const falls=new T.InstancedMesh(new T.PlaneGeometry(1,1,44,40),water,4);
+  falls.name='Forge cascade';
+  falls.boundingSphere=new T.Sphere(new T.Vector3(0,-13,49),39);
+  group.add(falls);
+
+  // Mist and ballistic droplets share a single GPU draw. The spray tracks
+  // the moving contact line instead of lingering across the flight path.
+  const seeds=new Float32Array(1440*3);
+  for(let i=0;i<seeds.length;i++) seeds[i]=sample(i);
+  const jets=new T.BufferGeometry();
+  jets.setAttribute('position',new T.BufferAttribute(seeds,3));
+  jets.boundingSphere=new T.Sphere(new T.Vector3(0,0,48),19);
+  const mist=new T.Points(jets,new T.ShaderMaterial({
+    uniforms,transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+    vertexShader:`
+      uniform float clock,opening;
+      varying float alpha;
+      void main(){
+        bool fog=gl_VertexID%9==0;
+        float side=gl_VertexID%2==0?-1.:1.;
+        float life=fract(position.x+clock*(fog?.36:1.1+position.z*.67));
+        float h=4.*life*(1.-life);
+        float x=mix(opening*9.,14.,position.y)-life*(position.z-.28)*4.;
+        float y=-2.27+h*(.65+2.85*position.z);
+        vec3 p=vec3(side*x,y,47.7+2.*life+sin(19.*position.z));
+        vec4 view=modelViewMatrix*vec4(p,1.);
+        gl_Position=projectionMatrix*view;
+        float size=fog?5.+life*6.:.08+position.z*.19;
+        gl_PointSize=clamp(size*510./max(1.,-view.z),1.,136.);
+        alpha=(fog?.032:.65)*h*smoothstep(1.,5.,-view.z);
+      }`,
+    fragmentShader:`
+      varying float alpha;
+      void main(){
+        float d=max(0.,1.-length(gl_PointCoord*2.-1.));
+        gl_FragColor=vec4(.54,.94,1.,alpha*d*d);
+      }`
+  }));
+  mist.name='Forge plunge pool mist';
+  group.add(mist);
+
+  // Ferns grow from cracks on the wet ledges. Alternating leaflets taper
+  // along a bowed stem, with the outer fronds drooping over the stone.
+  const greens=['#17715e','#319463','#8cbf55','#42b992'];
+  function fern(x,y,z,scale) {
+    for(let j=0;j<5;j++){
+      const a=(j-2)*.78;
+      const length=scale*(1.73+.48*cos(j*11));
+      const stem=t=>[x+length*sin(a)*t,y+scale*(2.55*t-2.86*t*t+.58*cos(a)*t),z+length*cos(a)*t];
+      for(let i=1;i<=7;i++){
+        const p=stem(i/7);
+        body.beam(stem((i-1)/7),p,.035*scale,'#55804c',3);
+        for(const sign of [-1,1]){
+          const b=a+.92*sign,r=scale*(.52-.042*i);
+          body.add(new T.OctahedronGeometry(1),greens[(i+j)%4],
+            [p[0]+r*sin(b)*.67,p[1]+.05,p[2]+r*cos(b)*.67],
+            [i*.095-.4,b,sign*.21],[r*.42,r*.17,r]);
+        }
+      }
+    }
+  }
+  // Broken basalt shoulders and a mossy overhang conceal the edges of the
+  // curtain. Only the stone is solid. The water never blocks a flight.
+  for(const side of [-1,1]){
+    for(let i=0;i<8;i++){
+      const x=side*(15.8+sample(i)*3.8),z=45+sample(i+7)*4;
+      const top=19-i*2.9+sample(i+1)*3.4;
+      rock(body,x,top-25,z,4.2,26,4.4,i);
+      rock(body,x,top-1.5,z,4.6,3.7,4,i+2);
+      if(i%2===0)palms(body,x,top+.8,z,1.17);
+    }
+    for(const [i,h] of [1.7,9.6,15.2].entries()){
+      const x=side*(14.5+cos(i*3)),z=52.23-i*.32;
+      rock(body,x,h-2.63,z-1.14,4.25,3.1,3.25,2+i);
+      body.add(new T.DodecahedronGeometry(1),'#226555',[x,h-.34,z],[.04,i,.06],[3.45,.61,2.12]);
+      fern(x-side*1.24,h,z+1.08,1.13);
+      fern(x+side*1.46,h,z+.62,1.49);
+      for(let k=0;k<4;k++){
+        const X=x+(k-2)*.97;
+        const n=3+(i*7+k*5)%9;
+        for(let j=0;j<n;j++){
+          const Y=h-.43*j;
+          const p=[X+.13*cos(j*1.4),Y,z+1.85];
+          body.beam([X,Y+.43,z+1.85],[X,Y,z+1.85],.041,'#247454',4);
+          body.add(new T.OctahedronGeometry(1),greens[(j+k)%4],p,[.16,j,.53*cos(j*1.4)],[.22,.44,.11]);
+        }
+      }
+    }
+    solid.box([side*17,-12,46],[10,59,9],ink);
+    for(let i=0;i<5;i++){
+      const x=side*(11+i*1.51);
+      // Keep tall pillars upright so their crowns stay out of the stream.
+      body.column([x,-23,48],2.26,3.67,42+sample(i)*2,7,stone[i]);
+      rock(body,x,level,49,2.4,1.7+sample(i)*2,3.2,i+1);
+    }
+    for(let j=0;j<4;j++)rock(body,side*(8.1+j),level-.48,50.1+.32*sin(j),1.45,.97+sample(j),1.43,j+1);
+    // Small amber pilot lights mark the safe gap in the rock.
+    const x=side*10.63,z=51.4;
+    solid.box([x,1.5,z],[1.5,7,1.2],ink);
+    body.column([x,.92,z],.32,.68,4.1,7,ink);
+    for(const h of [2.26,2.77,5.07])body.column([x,h,z],.62,.62,.19,7,gold);
+    body.ring([x,3.92,z],1.14,.09,gold,[0,0,0],4);
+    body.ring([x,3.92,z],1.38,.044,mint,[0,0,0],24);
+    body.column([x,5.54,z],.035,.39,.94,6,gold);
+    lights.add(new T.OctahedronGeometry(1),'#ffe391',[x,3.92,z],[0,0,0],[.38,.76,.38]);
+    glow([x,3.92,z+.4],'#ff9825',5,.83);
+  }
+  for(let i=-6;i<=6;i++){
+    const x=i*2.25;
+    rock(body,x,22.15+sample(i),41.76,3.8,2.79,3.25,i);
+    if(i%2!==0){
+      body.add(new T.DodecahedronGeometry(1),'#275643',[x,21.32,44.73],[.08,i,0],[2.89,.67,2.4]);
+      fern(x,21.86,46.53,1.35);
+    }
+    if(i%3!==0)palms(body,x,24,43,.86);
+  }
+  solid.box([0,19,42],[26,7,5],ink);
+  solid.box([0,level-16,46.8],[24,32,6],ink);
+}
+
 function forge(kit,{body,solid,lights,level,motion,clock}){
+  forgeCascade(kit,{body,solid,lights,level,clock,motion});
   motion.push(buildForgeDrive(kit,solid,clock));
   for(let i=0;i<9;i++){
     const z=-16+i*7;
     for(let j=0;j<=12;j++){
       const a=j*PI/12;
-      const height=sin(a)*17;
-      rock(body,17*cos(a),3+height,z,5,4+sample(i+j)*2,7,i*7+j);
+      // Leave headroom for the chase camera at the outer two archways.
+      const radius=i>=7?18.8:17;
+      rock(body,radius*cos(a),3+radius*sin(a),z,5,4+sample(i+j)*2,7,i*7+j);
     }
     for(const side of [-1,1]){
       const x=side*12.65;
@@ -729,9 +927,9 @@ export function buildApproach(id,kit,colliders) {
   shell.visible=false;
   kit.group.add(shell);
   colliders.push(shell);
-  return time=>{
+  return (time,pilot,eye)=>{
     clock.value=time;
-    for(const update of motion)update(time);
+    for(const update of motion)update(time,pilot,eye);
   };
 }
 

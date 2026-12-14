@@ -260,7 +260,7 @@ export function createWaypoints(destinations) {
     setDemonstration(id,index,active) {
       demo = active && id==='projects' && selectedStation===id && index===selectedIndex ? 0 : -1;
     },
-    animate(dt, pilot, reduced=false) {
+    animate(dt, pilot, reduced=false, eye=pilot) {
       if (demo>=0) demo = reduced ? 1 : Math.min(1,demo+dt/1.8);
       // The whole island shares one timeline, even outside the camera frustum.
       if (!reduced) time += dt;
@@ -276,7 +276,7 @@ export function createWaypoints(destinations) {
         }
         station.dust.position.y = Math.sin(time*.78)*.54;
         station.dust.rotation.y = Math.sin(time*.47)*.21;
-        station.animateApproach(time);
+        station.animateApproach(time,pilot,eye);
         station.animate(time,active?selectedIndex:-1,active?demo:-1);
       }
     },

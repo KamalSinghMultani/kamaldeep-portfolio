@@ -2,7 +2,7 @@
 export const DESTINATIONS = Object.freeze([
   { id: 'about', name: 'About', landmark: 'Western beach', position: { x: -103, y: 6, z: -92 }, targetYaw: .65 },
   { id: 'experience', name: 'Experience', landmark: 'Southern harbour', position: { x: -25, y: 4, z: 112 }, targetYaw: -.47 },
-  { id: 'projects', name: 'Projects', landmark: 'Eastern hillside', position: { x: 25, y: 46, z: 13 }, targetYaw: -.7 },
+  { id: 'projects', name: 'Projects', approachStart: 68, landmark: 'Eastern hillside', position: { x: 25, y: 46, z: 13 }, targetYaw: -.7 },
   { id: 'education', name: 'Education', landmark: 'High hillside huts', position: { x: -60, y: 94, z: -10 }, targetYaw: .8 },
   { id: 'skills', name: 'Skills', landmark: 'Rocky spire', position: { x: -44, y: 116, z: -45 }, targetYaw: Math.PI },
   { id: 'contact', name: 'Contact', landmark: 'Lighthouse reef', position: { x: 109, y: 6, z: -96 }, targetYaw: 2.5 },

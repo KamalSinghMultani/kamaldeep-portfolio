@@ -178,6 +178,25 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
 
   const landingWorld = createCollisionWorld([...solid, ...platforms.colliders]);
   const collisionOptions = { resolveMotion: landingWorld.constrainMotion };
+  const forge = DESTINATIONS.find(stop => stop.id === 'projects');
+  const cascade = platforms.group.getObjectByName('Forge cascade');
+  const atForge = z => onApproach(forge,z);
+  const gate = (bird,eye,quiet=false) => {
+    platforms.animate(.016,atForge(bird),quiet,onApproach(forge,eye,12));
+    return cascade.material.uniforms.opening.value;
+  };
+  assert.equal(gate(forge.approachStart,85),0,'The falls hide the Forge on arrival');
+  assert(gate(57,74) > 0 && gate(57,74) < 1,'The falls part progressively');
+  assert.equal(gate(46,63),1,'The entrance is clear before the phoenix crosses');
+  assert.equal(gate(19,49),1,'Keep the longer portrait camera arm clear');
+  assert.equal(gate(0,14),0,'The water closes behind the perch');
+  assert.equal(gate(48,31,true),1,'Reverse passage works in reduced motion');
+  assert.equal(gate(66,36),1,'The returning camera can still see the bird');
+  assert.equal(gate(86,69),0,'The cascade closes after departure');
+  assert(!landingWorld.clipCamera(atForge(forge.approachStart),atForge(0),3.6).hit,
+    'The new cliffs leave the whole entrance open for the wings');
+  console.log('Tide Forge waterfall passed: concealment, approach, camera clearance, reverse flight and departure.');
+
   const stations = ISLAND_TRAIL.filter(point => point.id);
   assert.deepEqual(stations.map(point => point.id), DESTINATIONS.map(point => point.id));
   const { sections } = JSON.parse(fs.readFileSync('dist/site/phoenix-resume.json', 'utf8'));
