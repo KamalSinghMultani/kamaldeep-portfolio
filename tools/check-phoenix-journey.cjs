@@ -144,6 +144,38 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
   const { createFlightState, stepFlight } = await import(local('site/phoenix-flight-core.mjs'));
   const { root, solid } = prepareIsland(await loadGeometry('site/media/phoenix-island/island.glb'), DESTINATIONS);
   const platforms = createWaypoints(DESTINATIONS);
+  // A distant or parked pilot must never put the other five courts to sleep.
+  // Check actual object transforms as well as shader clocks, excluding fireflies.
+  const far = new THREE.Vector3(330,170,0);
+  function motionState(id) {
+    const station = platforms.group.getObjectByName(id+'-landing');
+    const state = [];
+    station.traverse(node => {
+      if (node.isPoints) return;
+      state.push(...node.position, ...node.quaternion);
+      if (node.isInstancedMesh) state.push(...node.instanceMatrix.array);
+      const clock = node.material?.uniforms?.clock;
+      if (clock) state.push(clock.value);
+    });
+    return state;
+  }
+  platforms.animate(.1, far);
+  const snapshot = () => DESTINATIONS.map(({id})=>motionState(id));
+  const initial = snapshot();
+  platforms.animate(.5, far);
+  const distant = snapshot();
+  platforms.focusExhibit('about');
+  platforms.animate(.5, DESTINATIONS[0].position);
+  const landed = snapshot();
+  for (const [i, {id}] of DESTINATIONS.entries()) {
+    assert.notDeepEqual(distant[i], initial[i], id+' stays animated beyond the old distance cutoff');
+    assert.notDeepEqual(landed[i], distant[i], id+' stays animated while the pilot is perched');
+  }
+  platforms.animate(.5, far, true);
+  assert.deepEqual(snapshot(),landed,'Reduced motion holds the environment clock');
+  platforms.focusExhibit(null);
+  console.log('Phoenix motion passed: all six scenes advance at long range and on the perch, and respect reduced motion.');
+
   const landingWorld = createCollisionWorld([...solid, ...platforms.colliders]);
   const collisionOptions = { resolveMotion: landingWorld.constrainMotion };
   const stations = ISLAND_TRAIL.filter(point => point.id);

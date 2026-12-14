@@ -103,7 +103,22 @@ function hull(b, lights) {
   }
 }
 
+// Bend the panels, decorative stitching and crest together. The mast stays put.
+export function hoist(group,cloth,clock) {
+  const mesh=cloth.mesh('Wind in the silk');
+  mesh.material.onBeforeCompile=shader=>{
+    shader.uniforms.clock=clock;
+    shader.vertexShader='uniform float clock;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      vec3 transformed=position;
+      float wind=clock*2.1+position.x*.43+position.y*.76;
+      transformed.z+=.31*sin(wind)+.13*sin(wind*1.8-clock);
+      transformed.x+=.16*cos(wind*.6);`);
+  };
+  group.add(mesh);
+}
+
 function buildShipyard({ Batch, group, glow }) {
+  const cloth=new Batch(),clock={value:0};
   const b = new Batch(), lights = new Batch();
   hull(b, lights);
   for (const [x, top, z, width, height, sign] of [[-5.8,10.8,-12.88,6.2,5.8,-1],[.65,13.6,-12.64,7.4,7.46,1],[6.35,9.84,-13.25,5.28,4.37,1]]) {
@@ -111,7 +126,7 @@ function buildShipyard({ Batch, group, glow }) {
     b.column([x, top, z], .015, .25, .8, 8, gold);
     b.beam([x, top-.15, z], [x-3.48, 3.15, -10.2], .034, bronze);
     b.beam([x, top-.15, z], [x+3.68, 3.15, -10.2], .034, bronze);
-    rigSail(b, x, top-1.33, z, width, height, sign, x !== 6.35);
+    rigSail(cloth, x, top-1.33, z, width, height, sign, x !== 6.35);
     patch(b, gold, [x,top-.18,z],[x,top-.88,z],[x-1.94,top-.53,z+.5]);
   }
   for (let i = 0; i < 3; ++i) {
@@ -129,6 +144,7 @@ function buildShipyard({ Batch, group, glow }) {
     for (const sign of [-1,1]) lantern(b, lights, x+sign*2.16, 4.17, -7.01, .257);
     glow([x+2.16,4.17,-6.94], amber, 2.26, .48);
   }
+  hoist(group,cloth,clock);
   mount(group,b,'Scarlet junk and dry dock');
   mount(group,lights,'Cabin lanterns',true);
 
@@ -169,6 +185,7 @@ function buildShipyard({ Batch, group, glow }) {
   return {
     items:[{mesh:panel,focus:[boardX,3.08,-7.02]}, {mesh:bay,focus:[0,3.08,-7.02]}, {mesh:drum,focus:[5.61,3.11,-6.82]}],
     animate(time, selected) {
+      clock.value=time;
       drum.rotation.z=time*.17;
       panel.material.emissive.setHex(selected === 0 ? 0x432318 : 0);
       bay.material.color.setScalar(selected === 1 ? 1 : .88 + .09 * sin(time*2.1));

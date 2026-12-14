@@ -195,9 +195,11 @@ export function createWaypoints(destinations) {
     }
     const shell = walls.mesh(id+' walls');
     shell.visible=false; landing.add(shell); colliders.push(shell);
+    // Give the orrery, wind rose and beacon enough headroom above the court.
+    const elevated = ['education','skills','contact'].includes(id);
     const view = {
-      position: landing.localToWorld(vector(0,4.5,-6.2)),
-      cameraPosition: landing.localToWorld(vector(1.7,6.1,13.9)),
+      position: landing.localToWorld(vector(0,elevated ? 6.8 : 4.5,-6.2)),
+      cameraPosition: landing.localToWorld(vector(1.7,6.1,elevated ? 17.8 : 13.9)),
     };
     const fireflies = new THREE.BufferGeometry();
     const dots = new Float32Array(84*3);
@@ -215,6 +217,7 @@ export function createWaypoints(destinations) {
   }
   group.updateMatrixWorld(true);
   let selectedStation, selectedIndex = -1, demo = -1, time = 0, arrivalTime = 0;
+  const clock = { value: 0 };
   const sparkGeometry = trailGeometry();
   const sparkMaterial = new THREE.MeshBasicMaterial({vertexColors: true, toneMapped: false});
   let trail;
@@ -245,7 +248,7 @@ export function createWaypoints(destinations) {
   }
 
   return {
-    group, colliders, setRoute,
+    group, colliders, setRoute, clock,
     getExhibits(id) { return stations.get(id).exhibits; },
     getView(id) { return stations.get(id).view; },
     focusExhibit(id,index = -1) {
@@ -259,11 +262,11 @@ export function createWaypoints(destinations) {
     },
     animate(dt, pilot, reduced=false) {
       if (demo>=0) demo = reduced ? 1 : Math.min(1,demo+dt/1.8);
+      // The whole island shares one timeline, even outside the camera frustum.
       if (!reduced) time += dt;
+      clock.value = time;
       for(const [id,station] of stations) {
         const active = selectedStation===id;
-        const close = station.landing.position.distanceToSquared(pilot)<115*115;
-        station.dust.visible = close;
         station.shadow.visible = active;
         const wave = (time - arrivalTime) / 1.35;
         station.ripple.visible = active && !reduced && wave < 1;
@@ -271,7 +274,6 @@ export function createWaypoints(destinations) {
           station.ripple.scale.setScalar(1.15+5*wave);
           station.ripple.material.opacity = Math.sin(wave*Math.PI)*.94;
         }
-        if (!close && !active) continue;
         station.dust.position.y = Math.sin(time*.78)*.54;
         station.dust.rotation.y = Math.sin(time*.47)*.21;
         station.animateApproach(time);

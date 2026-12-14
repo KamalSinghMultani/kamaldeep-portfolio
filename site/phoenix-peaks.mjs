@@ -352,6 +352,59 @@ export function buildPeaks(id, kit) {
 
 // The library faces the valley. Its annular floor and stacks leave an open
 // flight lane to the reading desk and a skylight above the landing circle.
+// One shared open volume. Curved leaves rise from the spine, with a
+// flexible outer edge so each book can turn in a different part of the breeze.
+function flyingBooks(Batch,group) {
+  const b=new Batch();
+  for(const side of [-1,1]){
+    b.box([side*.66,.01,0],[1.36,.13,1.73],'#a63728',[0,0,side*.15]);
+    b.box([side*.66,.095,0],[1.29,.07,1.62],day,[0,0,side*.15]);
+    for(let i=0;i<3;i++){
+      const leaf=[];
+      for(let k=0;k<=9;k++){
+        const u=k/9;
+        const y=.14+.2*u+(.12+i*.087)*Math.sin(u*Math.PI*.78);
+        leaf.push([-.8,.8].map(z=>[side*u*(1.31-i*.062),y,z]));
+      }
+      ribbon(b,leaf,['#d99854','#ffdb8f','#fff1bc'][i]);
+    }
+    for(let i=0;i<4;i++){
+      const z=.29*i-.5;
+      b.beam([side*.26,.36,z],[side*.68,.555,z],.016,'#a76a34',3);
+    }
+  }
+  b.column([0,.06,0],.095,.095,1.77,7,'#bb5a22',forward);
+  const source=b.mesh('Atlas',true),clock={value:0};
+  const books=new THREE.InstancedMesh(source.geometry,source.material,10);
+  books.name='Flight of the atlases';
+  books.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,10,6),24);
+  books.material.onBeforeCompile=shader=>{
+    shader.uniforms.clock=clock;
+    shader.vertexShader='uniform float clock;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      vec3 transformed=position;
+      float flutter=sin(clock*3.3+float(gl_InstanceID)*1.93);
+      transformed.y+=position.x*position.x*(.11+.12*flutter);`);
+  };
+  group.add(books);
+  const pose=new THREE.Object3D();
+  return time=>{
+    clock.value=time;
+    for(let i=0;i<books.count;i++){
+      const u=(i/books.count+time*.036)%1;
+      const phase=i*2.4+time*1.9;
+      // Curl from the port stacks over the steps, then around the sun.
+      const a=u*4.6-2.3;
+      pose.position.set(10.1*Math.sin(a),5.3+11.7*u+.55*Math.sin(phase),
+        10-16*Math.cos(a)+Math.sin(phase*.57));
+      pose.rotation.set(.67+.13*Math.sin(phase),-.27*a,.37*Math.cos(phase*.7)+.18);
+      pose.scale.setScalar(Math.min(1,u*12,(1-u)*12)*1.13);
+      pose.updateMatrix();
+      books.setMatrixAt(i,pose.matrix);
+    }
+    books.instanceMatrix.needsUpdate=true;
+  };
+}
+
 function library({ Batch, colors, glow, group }, stone, lamps, shell) {
   const { gold, brass } = colors;
   const point = (angle, radius, y) => [radius * Math.sin(angle), y, -radius * Math.cos(angle)];
@@ -491,9 +544,9 @@ function library({ Batch, colors, glow, group }, stone, lamps, shell) {
     if (!(j%3)) shell.box(at(13.67,.44),[1.53,2.23,3.67],night,[0,-a,0]);
   }
   // Hanging heliocentric model. Inclined rings and moons turn independently.
-  const center = [0,15.5,-8.25], planets=[];
+  const center = [0,13.64,-11.35], planets=[];
   lamps.add(new THREE.IcosahedronGeometry(1.62,1),'#ffdc76',center);
-  glow([0,15.5,-6.76],'#ffa727',10,.97);
+  glow([0,13.64,-9.86],'#ffa727',10,.97);
   for(const [r,tilt,roll,shade] of [[3.4,.77,.72,'#ea7750'],[5.32,1.14,-.49,'#e2ba68'],[7.4,1.25,.21,'#4fd1c7']]){
     const orbit=new THREE.Group();
     orbit.position.fromArray(center);
@@ -508,7 +561,21 @@ function library({ Batch, colors, glow, group }, stone, lamps, shell) {
     shell.ring(center,r,.11,gold,[tilt,0,roll,'ZXY'],32);
   }
   shell.add(new THREE.IcosahedronGeometry(1.64,0),night,center);
-  return time=>planets.forEach((p,i)=>{p.rotation.z=time*.61/(i+1)+i*2.91;});
+  const turnPages=flyingBooks(Batch,group);
+  const tracers=new Batch();
+  for(let i=0;i<86;i++){
+    const a=i*2.4;
+    star(tracers,[10.8*Math.sin(a),7+i%15,-11*Math.cos(a)],.052+.072*(i%3),day);
+  }
+  const dust=tracers.mesh('Astral dust',true);
+  group.add(dust);
+  return time=>{
+    planets.forEach((p,i)=>{p.rotation.z=time*.61/(i+1)+i*2.91;});
+    turnPages(time);
+    dust.rotation.y=.19*time;
+    dust.position.y=.5*Math.sin(time*1.5);
+    dust.material.color.setScalar(.74+.26*Math.sin(time*3));
+  };
 }
 
 // Twin suspension spans descend into the cloud belt. Keep the crown of
@@ -578,6 +645,70 @@ function cloudBelt({Batch,group}){
   return mesh;
 }
 
+// Tapered streamlines spiral around the mill. Each gust is a short
+// travelling highlight on a fixed ribbon, with no per-frame geometry edits.
+function windTrails({group,Batch},clock) {
+  const air=new Batch();
+  for(let i=0;i<13;i++){
+    const rows=[];
+    for(let k=0;k<=80;k++){
+      const u=k/80, a=TAU*u+i*.27, r=10+i*.87;
+      const h=7.4+i*.49+Math.sin(2*a)*1.24;
+      const y=i<5?-4+i*.43+Math.sin(a)*1.41:h+3*Math.sin(a+.6);
+      const p=offset=>[r*Math.cos(a),y+offset,-9+r*.63*Math.sin(a)];
+      rows.push([p(0),p(.055+.047*(i%4))]);
+    }
+    ribbon(air,rows,'#c0f8ff');
+  }
+  const gust=air.mesh('Circling winds',true);
+  gust.material.transparent=true;
+  gust.material.depthWrite=false;
+  gust.material.blending=THREE.AdditiveBlending;
+  gust.material.onBeforeCompile=shader=>{
+    shader.uniforms.clock=clock;
+    shader.vertexShader='uniform float clock; varying float gust;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      vec3 transformed=position;
+      float band=float(gl_VertexID/480);
+      float t=float((gl_VertexID%480)/6)/80.;
+      gust=pow(.5+.5*cos(6.283185*(t+band*.31-clock*(.17+.03*mod(band,3.)))),9.);
+      transformed.y+=.47*sin(position.x*.24-clock+band);`);
+    shader.fragmentShader='varying float gust;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',
+      'diffuseColor.a*=.32*gust;\n#include <opaque_fragment>');
+  };
+  group.add(gust);
+
+  const gull=new Batch();
+  for(const side of [-1,1]){
+    ribbon(gull,[[[0,0,-.42],[0,0,.18]],[[side*.57,.32,-.2],[side*.57,.31,.08]],
+      [[side*1.23,.14,.31],[side*1.23,.14,.31]]],'#ffffec');
+  }
+  gull.add(new THREE.OctahedronGeometry(1),'#c7ecf9',origin,origin,[.17,.14,.62]);
+  const source=gull.mesh('Gull',true);
+  const flock=new THREE.InstancedMesh(source.geometry,source.material,9);
+  flock.name='Thermal riders';
+  flock.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,13,-7),38);
+  flock.material.onBeforeCompile=shader=>{
+    shader.uniforms.clock=clock;
+    shader.vertexShader='uniform float clock;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      vec3 transformed=position;
+      float beat=clock*6.+float(gl_InstanceID);
+      transformed.y+=abs(position.x)*sin(beat)*(.26+.21*cos(beat*.18));`);
+  };
+  group.add(flock);
+  const pose=new THREE.Object3D();
+  return t=>{
+    for(let i=0;i<flock.count;i++){
+      const a=t*.215+i*.132+.42;
+      const r=i<5?24+i:28-(i-4)*1.6;
+      pose.position.set(r*Math.cos(a),12.5+.59*i+1.24*Math.sin(a*2+i*.45),-7-15*Math.sin(a));
+      pose.rotation.set(.07,a,.24+.13*Math.cos(a+i),'YXZ');
+      pose.updateMatrix();
+      flock.setMatrixAt(i,pose.matrix);
+    }
+    flock.instanceMatrix.needsUpdate=true;
+  };
+}
+
 function windward(kit, stone, lamps, shell){
   const {Batch,colors,group}=kit;
   const cloth=new Batch();
@@ -635,21 +766,25 @@ function windward(kit, stone, lamps, shell){
   }
   // Each flag's local displacement is pinned at its mast.
   const flags=cloth.mesh('Wind pennants',true);
-  const coords=flags.geometry.attributes.position;
-  const original=coords.array.slice();
+
+  const timer={value:0};
+  const glide=windTrails(kit,timer);
+  flags.material.onBeforeCompile=shader=>{
+    shader.uniforms.timer=timer;
+    shader.vertexShader='uniform float timer;\n'+shader.vertexShader.replace('#include <begin_vertex>',[
+      'int k=gl_VertexID;',
+      'float u=float((k%108)/6)+(k%6==2||k%6>3?1.:0.);',
+      'float phase=.47*u+position.z*.53-timer*4.3;',
+      'vec3 transformed=position+vec3(0.,u*.038*sin(phase),u*.056*cos(phase*.78));'
+    ].join('\n'));
+  };
   group.add(flags);
-  // The sails spin around a fixed axle, so their swept disk is the collider.
   shell.column([0,9.58,-11.93],7.56,7.56,.56,20,night,forward);
   return time=>{
-    clouds.position.x=2.4*Math.sin(time*.091);
-    clouds.position.y=.62*Math.cos(time*.184);
-    for (let k=0;k<coords.count;k++) {
-      const u=((k%108)/6|0)+(k%6===2||k%6>3?1:0);
-      const phase=.47*u+original[k*3+2]*.53-time*4.3;
-      coords.setY(k,original[k*3+1]+u*.038*Math.sin(phase));
-      coords.setZ(k,original[k*3+2]+u*.056*Math.cos(phase*.78));
-    }
-    coords.needsUpdate=true;
+    glide(time);
+    clouds.position.x=4.8*Math.sin(time*.15);
+    clouds.position.y=1.2*Math.cos(time*.26);
+    timer.value=time;
   };
 }
 
