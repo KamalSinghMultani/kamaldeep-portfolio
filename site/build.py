@@ -197,7 +197,7 @@ def main():
                  'phoenix-journey.mjs', 'phoenix-waypoints.mjs', 'phoenix-route.mjs',
                  'phoenix-exhibits.mjs', 'phoenix-resume.json', 'phoenix-craft.mjs',
                  'phoenix-coast.mjs', 'phoenix-peaks.mjs', 'phoenix-yards.mjs',
-                 'phoenix-approaches.mjs', 'phoenix-tour.mjs'):
+                 'phoenix-entrances.mjs', 'phoenix-sound.mjs', 'phoenix-approaches.mjs', 'phoenix-tour.mjs'):
         shutil.copy2(os.path.join(HERE, name), os.path.join(release, name))
     # A cached station renderer and a newer flight controller cannot share one
     # session. Resolve the entire island module graph to this release's bytes.

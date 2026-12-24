@@ -247,7 +247,8 @@ function dispatch(kit) {
       feather(letters,start,tip,.21,-.11*sign,[jade,blue,gilt]);
     }
   }
-  diamond(light,offset(focus,.48),.23,.22,.13,vermilion);
+  // Keep the seal within the picking ray throughout the letter’s bob.
+  diamond(light,offset(focus,.48),.44,.34,.14,vermilion);
   return {mesh:attach(group,'Winged dispatch',letters,light),focus};
 }
 

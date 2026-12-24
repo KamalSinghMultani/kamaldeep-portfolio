@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#07151f">
   <meta name="description" content="Explore Kamaldeep Singh's island from the wings of a phoenix. An interactive flight experiment.">
   <title>The Island — Kamaldeep Singh</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2307151f'/%3E%3Cpath fill='%23f5c366' d='M2 5l11 7 3-6 3 6 11-7-5 10-6 3-3 11-3-11-6-3z'/%3E%3Cpath fill='%23db673a' d='M11 16l5 4 5-4-5 13z'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Marcellus&display=swap">
   <link rel="stylesheet" href="phoenix-island.css">
@@ -13,6 +14,14 @@
 <body>
   <main id="flight-app">
     <canvas id="flight-canvas" aria-label="A command-controlled phoenix above a moonlit island. W/S forward/back, A/D sideways, left/right arrows turn, Space/C or up/down arrows move vertically. Release to hover." tabindex="0"></canvas>
+    <button type="button" id="island-sound" aria-pressed="false" hidden>Sound off</button>
+    <section id="challenge" aria-label="Entrance challenge" hidden>
+      <div class="challenge-bar">
+        <span id="challenge-hint" role="status"></span>
+        <small></small>
+        <button id="challenge-skip" type="button">Skip</button>
+      </div>
+    </section>
     <header class="flight-header">
       <a class="identity" href="quick.html"><span class="identity-mark" aria-hidden="true">K<span>•</span>S</span><span>Kamaldeep Singh<small>The island</small></span></a>
       <nav aria-label="Flight controls">

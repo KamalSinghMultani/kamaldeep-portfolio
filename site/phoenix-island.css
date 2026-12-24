@@ -345,5 +345,38 @@ dialog.resume-panel[data-view="landmark"] {
   background:none; border:0; color:var(--muted);
 }
 #flight-quiet:hover { color:white; text-decoration:underline; }
-#flight-app[data-mode=tour] > :not(#flight-canvas,#tour-controls,#flight-error) { display:none; }
+#flight-app[data-mode=tour] > :not(#flight-canvas,#tour-controls,#flight-error,#island-sound) { display:none; }
 @media(max-width:360px) { #tour-controls button { width:34px; } }
+
+#island-sound,.challenge-bar,.challenge-bar button {
+  color:#ffebbd; background:#061327dd; border:1px solid #ffd99466;
+  font:600 12px 'DM Sans',sans-serif; border-radius:24px;
+}
+#island-sound {position:absolute; right:3%;bottom:8px;z-index:7;min-height:36px;padding:0 14px}
+#flight-app[data-mode=tour] #island-sound {bottom:auto;top:4%}
+#flight-app:not([data-mode=tour]) .credits-toggle {right:auto;left:3%;bottom:7px}
+#challenge {position:absolute; inset:0; z-index:4; pointer-events:none}
+.challenge-bar {position:absolute; bottom:18%; left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:5px 6px 5px 17px;white-space:nowrap}
+.challenge-bar small {font-weight:400;color:#d2ebeb}
+.challenge-bar:has(button[hidden]) {padding:12px 20px}
+.challenge-bar:has(button[hidden]) small {display:none}
+.challenge-bar button {pointer-events:auto;min-height:34px;padding:0 14px}
+.flight-target {position:absolute;pointer-events:auto;width:clamp(54px,8vh,90px);aspect-ratio:1;border:0;transform:translate(-50%,-50%);background:transparent;border-radius:50%;touch-action:manipulation}
+#challenge:is([data-station=education],[data-station=experience]) .flight-target {touch-action:none}
+.flight-target.charging::after {content:'';position:absolute;inset:0;border-radius:50%;background:conic-gradient(#ffce64 var(--heat),transparent 0);mask:radial-gradient(circle closest-side,transparent 88%,#000 91%)}
+.flight-target:is(.on-beat,.echo)::before {border:3px solid #ffe8ac;box-shadow:0 0 16px #ffbd3f,inset 0 0 12px #ffbd3f}
+#challenge[data-station=contact] .flight-target:not(.echo)::before {opacity:.48}
+.flight-target[data-edge=left]::after,.flight-target[data-edge=right]::after {display:grid;place-items:center;position:absolute;inset:12%;background:#091529bc;border-radius:50%;color:#fff1ab;font-size:22px}
+.flight-target[data-edge=left]::after {content:'\2190'}
+.flight-target[data-edge=right]::after {content:'\2192'}
+.flight-target::before {content:'';position:absolute;inset:7%;border:1.5px dashed #fff1c89e;border-radius:50%;box-shadow:0 0 18px #ffe59845}
+.flight-target:is(:hover,:focus-visible)::before {border:2px solid #fff4cf;box-shadow:0 0 24px #ffbf71}
+#flight-hud:has(#landing-action:not([hidden]),#flight-cancel-landing:not([hidden])) :is(.keyboard-help,.touch-help),
+#flight-app:has(#challenge:not([hidden])) :is(.destination-guide,.keyboard-help,.touch-help,.flight-location) {visibility:hidden}
+@media(max-width:730px),(pointer:coarse) {
+ .challenge-bar {bottom:auto;top:19%;font-size:11px;gap:7px;padding-left:12px}
+ .challenge-bar small {display:none}
+ .challenge-bar button {min-height:39px}
+ #island-sound {bottom:3px;font-size:10px}
+}
+@media(max-height:500px){.challenge-bar{top:auto;bottom:11%}}

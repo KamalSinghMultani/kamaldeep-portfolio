@@ -11,6 +11,9 @@ import { islandSky } from './phoenix-approaches.mjs';
 import { plotRoute, distance, onApproach } from './phoenix-route.mjs';
 import { createExhibitGuide, STATION_NAMES } from './phoenix-exhibits.mjs';
 
+import { islandAudio } from './phoenix-sound.mjs';
+import { createChallengeControls } from './phoenix-entrances.mjs';
+
 const $ = id => document.getElementById(id);
 const app = $('flight-app'), canvas = $('flight-canvas');
 const coarse = matchMedia('(pointer: coarse)');
@@ -35,7 +38,8 @@ const progress = { island: 0, phoenix: 0 };
 const params = new URLSearchParams(location.search);
 const arrival = DESTINATIONS.find(stop => stop.id === params.get('start')) || DESTINATIONS[0];
 const spawn = { position: onApproach(arrival,arrival.approachStart ?? 34), yaw: arrival.targetYaw };
-let tour;
+const soundButton=$('island-sound'), audio=islandAudio(soundButton);
+let tour,challenges;
 const flight = createFlightState({ ...spawn, worldRadius: 360, maximumAltitude: 180, bodyRadius: 1.2 });
 const journey = createJourney();
 const visited = new Set();
@@ -143,7 +147,12 @@ function updateCamera(dt, snap = false) {
     desiredCamera.set(Math.sin(angle) * distance * Math.cos(islandOrbit.elevation), 28 + Math.sin(islandOrbit.elevation) * distance, Math.cos(angle) * distance * Math.cos(islandOrbit.elevation));
     desiredFocus.set(0, 28, 0);
   } else {
-    updateCameraRig(chase, flight, dt, { aspect: camera.aspect, collision: collision?.clipCamera }, snap);
+    // Frame both sides of the harbour and the waterfall on tall screens.
+    const portrait=1-THREE.MathUtils.smoothstep(camera.aspect,.42,.84);
+    const entering=portrait>0 && (challenges.current ||
+      (snap && waypoints.entrances.some(g=>!g.ready && Number.isFinite(g.distance(flight.position)))));
+    const fov=57+(entering?portrait*20:0);
+    updateCameraRig(chase, flight, dt, { aspect: camera.aspect, fov, collision: collision?.clipCamera }, snap);
     camera.fov = chase.fov;
     if (journey.phase === 'landing' && !quiet) {
       // Settle into the landmark framing during the descent, before the
@@ -204,7 +213,7 @@ function updateHUD() {
   const nearby = landingAvailability(journey, flight);
   const showLanding = journey.phase === 'flying' && !paused && !overview && nearby.horizontalDistance < 24 && Math.abs(nearby.verticalDistance) < 30;
   if (showLanding) prepareResume(nearby.destination);
-  $('landing-action').hidden = !showLanding;
+  $('landing-action').hidden = !showLanding || !waypoints.entrance(nearby.destination.id).ready;
   $('flight-land').disabled = !nearby.canLand;
   $('flight-land').textContent = nearby.destination ? `Land at ${STATION_NAMES[nearby.destination.id]}` : 'Land';
   $('landing-hint').textContent = nearby.canLand ? 'Enter to land · release to hover' : nearby.reason;
@@ -320,6 +329,8 @@ function openResume() {
   visited.add(section.id);
   $('destination-list').querySelector(`[data-destination="${section.id}"]`).dataset.visited = 'true';
   clearInput(); app.dataset.mode = 'reading';
+  audio.cue(section.id,'land');
+  $('resume-panel').append(soundButton);
   guide.open();
   preparedStation = null;
   updateHUD();
@@ -345,6 +356,9 @@ function applyJourneyPose() {
 
 function land() {
   if (!started || paused || overview || journey.phase !== 'flying') return;
+  if(!waypoints.entrance(nearestDestination(flight.position).destination.id).ready){
+    feedback('Complete the entrance or choose Skip');return;
+  }
   if (!requestLanding(journey, flight, undefined, { resolveMotion: collision.constrainMotion })) {
     feedback(journey.lastError); canvas.focus({ preventScroll: true }); return;
   }
@@ -364,6 +378,7 @@ function leaveResume(nextStop) {
   returnEye.copy(camera.position); returnFocus.copy(cameraFocus);
   exhibit = null; waypoints.focusExhibit(null);
   selectDestination(nextStop);
+  app.append(soundButton);
   $('resume-panel').close(); clearInput();
   app.dataset.mode = 'takingOff'; canvas.focus({ preventScroll: true }); wake();
 }
@@ -429,6 +444,8 @@ function loop(now) {
     if (hudClock >= .1 && journey.phase !== 'reading') { updateHUD(); hudClock = 0; }
   }
   if (loaded && !paused) {
+    challenges.update(flight.position,started && !overview && journey.phase==='flying' &&
+      $('destination-menu').hidden && $('flight-credits').hidden);
     waypoints.animate(dt, flight.position, quiet, camera.position);
     const nearest = journey.destination || nearestDestination(flight.position).destination;
     lantern.position.copy(waypoints.getView(nearest.id).position);
@@ -456,6 +473,8 @@ function resize() {
 
 function pause(value) {
   if (!started || failed || journey.phase === 'reading') return;
+  audio.hold(value);
+  if(value)challenges.update(flight.position,false);
   paused = value; previousTime = null; clearInput();
   $('pause-panel').hidden = !paused;
   $('flight-pause').textContent = paused ? 'Resume' : 'Pause';
@@ -519,7 +538,8 @@ async function initialize() {
     }),
   ]);
   const { root: islandRoot, solid } = prepareIsland(islandAsset, DESTINATIONS);
-  waypoints = createWaypoints(DESTINATIONS);
+  waypoints = createWaypoints(DESTINATIONS,audio);
+  challenges=createChallengeControls(waypoints,canvas,camera);
   scene.add(islandRoot,islandSky(islandRoot,waypoints.clock),waypoints.group);
   collision = createCollisionWorld([...solid, ...waypoints.colliders]);
   resumeSections = new Map(resume.sections.map(section => [section.id, section]));
@@ -535,7 +555,10 @@ async function initialize() {
   }
   // Lay out the first landmark offscreen before flight, including its fonts.
   prepareResume(arrival);
-  flight.config.resolveMotion = collision.constrainMotion;
+  flight.config.resolveMotion = (a,b,radius)=>{
+    for(const gate of waypoints.entrances)gate.limit(a,b);
+    return collision.constrainMotion(a,b,radius);
+  };
   resetFlight(flight);
   phoenix = createPhoenixVisual(birdAsset); actor.add(phoenix.group);
   updateActor(); phoenix.reset();
@@ -553,7 +576,8 @@ async function initialize() {
   const preview=params.get('tour');
   if (preview!==null) {
     const {createTour}=await import('./phoenix-tour.mjs');
-    tour=createTour(preview,reduced.matches,wake);
+    soundButton.hidden=false;
+    tour=createTour(preview,reduced.matches,wake,audio);
   }
   loaded = true; app.dataset.status = 'ready'; app.dataset.mode = tour ? 'tour' : 'intro';
   canvas.dataset.animation = phoenix.clip.name; canvas.dataset.camera = 'overview';
@@ -567,6 +591,8 @@ async function initialize() {
 function startFlight(reduceMotion) {
   if (!loaded) return;
   quiet = reduceMotion;
+  soundButton.hidden=false;
+  audio.enable(true);
   started = true; paused = false; overview = false; app.dataset.mode = 'flying';
   $('flight-intro').hidden = true; $('flight-hud').hidden = false;
   $('flight-pause').hidden = false; $('view-toggle').hidden = false;
@@ -625,6 +651,7 @@ window.addEventListener('keydown', event => {
   }
   if (paused) return;
   if (journey.phase !== 'flying') return;
+  if (event.code === 'KeyG' && !event.repeat){challenges.activate();return;}
   if (event.code === 'Enter' && !event.repeat) { event.preventDefault(); land(); return; }
   if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyC','KeyX','KeyW','KeyA','KeyS','KeyD','ShiftLeft','ShiftRight'].includes(event.code)) {
     keys.add(event.code); event.preventDefault();
@@ -634,10 +661,14 @@ window.addEventListener('keydown', event => {
   const maneuver = { KeyQ: 'rollLeft', KeyE: 'rollRight', KeyL: 'loop' }[event.code];
   if (maneuver) { event.preventDefault(); if (!event.repeat) trick(maneuver); }
 });
-window.addEventListener('keyup', event => { keys.delete(event.code); });
+window.addEventListener('keyup', event => {
+  keys.delete(event.code);
+  if(event.code==='KeyG')challenges?.release();
+});
 window.addEventListener('blur', () => { clearInput(); if (started && !paused) pause(true); });
 document.addEventListener('visibilitychange', () => {
   hidden = document.hidden; clearInput();
+  audio.sync();
   if (hidden && started && !paused) pause(true);
   wake();
 });

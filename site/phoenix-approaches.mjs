@@ -19,7 +19,7 @@ function channel(kit, id, clock, level) {
   const material = new T.ShaderMaterial({
     uniforms:{ clock, grain:{value:noise} },
     defines:{ [id.toUpperCase()]:1 },
-    transparent:true, depthWrite:false,
+    transparent:true, depthWrite:id==='contact',
     vertexShader:`
       varying vec2 p;
       void main(){
@@ -61,6 +61,10 @@ function channel(kit, id, clock, level) {
         float alpha=1.-smoothstep(.69,1.,length(vec2(p.x/35.,(p.y-14.)/53.)));
         #ifdef PROJECTS
           alpha*=1.-smoothstep(49.7,50.6,p.y);
+        #endif
+        #ifdef CONTACT
+          alpha=max(alpha,1.-smoothstep(.82,1.,max(abs(p.x)/20.,abs(p.y-14.)/48.)));
+          if(alpha<.02)discard;
         #endif
         gl_FragColor=vec4(c,alpha);
         #include <colorspace_fragment>
@@ -371,7 +375,7 @@ function squall(kit,clock,level,motion) {
   rain.setAttribute('position',new T.Float32BufferAttribute(lines,3));
   rain.boundingSphere=new T.Sphere(new T.Vector3(0,12,6),57);
   const streaks=new T.LineSegments(rain,new T.ShaderMaterial({
-    uniforms:{clock},transparent:true,depthWrite:false,
+    uniforms:{clock,rainfall:{value:.21}},transparent:true,depthWrite:false,
     vertexShader:`
       uniform float clock;
       void main(){
@@ -380,7 +384,7 @@ function squall(kit,clock,level,motion) {
         vec3 p=vec3(position.x+.29*drop-5.,drop-5.,position.z);
         gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
       }`,
-    fragmentShader:'void main(){gl_FragColor=vec4(.58,.78,1.,.21);}'
+    fragmentShader:'uniform float rainfall; void main(){gl_FragColor=vec4(.58,.78,1.,rainfall);}'
   }));
   streaks.name='Salt rain';
   group.add(streaks);
@@ -414,7 +418,9 @@ function squall(kit,clock,level,motion) {
   motion.push(t=>{
     ship.position.set(-21+4*cos(t*.21),level+.29*sin(t*1.73),-22+1.24*sin(t*.44));
     ship.rotation.z=.14*sin(t*1.4);
-    const pulse=Math.pow(.5+.5*cos(t*.67-2.71),64);
+    const storm=1-kit.gate.progress;
+    streaks.material.uniforms.rainfall.value=.04+.17*storm;
+    const pulse=storm*Math.pow(.5+.5*cos(t*.67-2.71),64);
     glow.material.opacity=.77*pulse;
     bolt.material.opacity=.84*pulse;
   });
@@ -424,21 +430,22 @@ function beacon(kit,{body,solid,lights,level,motion,clock}){
   breakers(kit,clock,level);
   squall(kit,clock,level,motion);
   // Staggered basalt paving and low tidal stacks lead to the keep.
+  const path=new Batch(),lamps=new Batch(),glows=[];
   for(let i=0;i<19;i++){
     const z=6.6+i*2.4, x=1.85*sin(i*.34), h=level+2.1+.21*sin(i);
     for(let j=-1;j<=1;j++){
       const top=h+.17*sample(i+j);
-      body.box([x+j*2.42,top-1.8,z],[2.39,3.6,2.33],stone[(i+j+7)%6]);
-      body.box([x+j*2.42,top,z],[2.32,.09,2.22],i%3?'#42627b':'#547086');
+      path.box([x+j*2.42,top-1.8,z],[2.39,3.6,2.33],stone[(i+j+7)%6]);
+      path.box([x+j*2.42,top,z],[2.32,.09,2.22],i%3?'#42627b':'#547086');
     }
     solid.box([x,h-1.75,z],[7.2,3.6,2.4],ink);
     for(const side of [-1,1]){
       const edge=x+side*3.38;
       if(i%3===0){
-        body.column([edge,h+.5,z],.33,.56,2.8,6,ink);
-        body.column([edge,h+1.95,z],.41,.41,.22,6,gold);
-        lights.column([edge,h+2.21,z],.08,.31,.43,6,amber);
-        kit.glow([edge,h+2.3,z],amber,3.6,.53);
+        path.column([edge,h+.5,z],.33,.56,2.8,6,ink);
+        path.column([edge,h+1.95,z],.41,.41,.22,6,gold);
+        lamps.column([edge,h+2.21,z],.08,.31,.43,6,amber);
+        glows.push({lamp:kit.glow([edge,h+2.3,z],amber,3.6,0),at:(18-i)*.026+.1});
       }
       const rise=sample(i*7+side)**3*15+1.6;
       const sx=side*(13+sample(i*9+side)*12);
@@ -449,6 +456,24 @@ function beacon(kit,{body,solid,lights,level,motion,clock}){
       solid.column([sx+2,level+rise*.5-1,z],2.1,5.5,rise+2,6,ink);
     }
   }
+  // Each row rises as a rigid unit. The same two draws cover all 19 steps.
+  const lift={value:0};
+  for(const segment of [path.mesh('Tidal steps'),lamps.mesh('Path lights',true)]){
+    segment.material.onBeforeCompile=shader=>{
+      shader.uniforms.lift=lift;
+      shader.vertexShader='uniform float lift;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+        float row=floor((position.z-5.4)/2.4);
+        float onset=(18.-row)*.026+${segment.material.isMeshBasicMaterial?'.10':'0.'};
+        vec3 transformed=position;
+        transformed.y-=6.*(1.-smoothstep(onset,onset+.18,lift));
+      `);
+    };
+    kit.group.add(segment);
+  }
+  motion.push(()=>{
+    lift.value=kit.gate.progress;
+    for(const {lamp,at} of glows)lamp.material.opacity=.67*T.MathUtils.smoothstep(lift.value,at+.09,at+.2);
+  });
   for(let j=0;j<31;j++){
     const a=j*2.4,r=5+sample(j)*9;
     rock(body,r*sin(a),level-3.8,-17+r*cos(a),6,6+sample(j)*3,6,j);
@@ -482,7 +507,10 @@ function beacon(kit,{body,solid,lights,level,motion,clock}){
     body.column(at(12.6,5.9),.42,.58,4.8,6,ink);
     lights.box(at(12.8,6.34),[.34,1.58,.22],amber,[0,a,0]);
   }
-  lights.column([towerX,18,towerZ],3.7,3.7,4.1,12,'#fff4bb');
+  const lens=new Batch();
+  lens.column([towerX,18,towerZ],3.7,3.7,4.1,12,'#fff4bb');
+  const lamp=lens.mesh('Watch light',true);
+  kit.group.add(lamp);
   const sweep=new T.Group();
   sweep.position.set(towerX,18,towerZ);
   kit.group.add(sweep);
@@ -498,8 +526,12 @@ function beacon(kit,{body,solid,lights,level,motion,clock}){
   sweep.add(shaft);
   const flash=kit.glow([towerX,18,towerZ+4],'#ffc466',27,.9);
   motion.push(t=>{
+    const power=T.MathUtils.smoothstep(lift.value,.63,.89);
+    lamp.material.color.setScalar(.04+power);
+    sweep.visible=power>0;
+    shaft.scale.setScalar(power);
     sweep.rotation.y=-2.55+.56*sin(.8*t);
-    flash.material.opacity=.41+.59*Math.pow(sin(-sweep.rotation.y),8);
+    flash.material.opacity=power*(.41+.59*Math.pow(sin(-sweep.rotation.y),8));
   });
 }
 
@@ -649,7 +681,7 @@ function buildForgeDrive({group},solid,clock) {
 
 // A broad upper fall spills into a short pool at the tunnel mouth. The lower
 // fall keeps spilling down the cliff even when the upper current divides.
-function forgeCascade({group,glow},{body,solid,lights,level,clock,motion}) {
+function forgeCascade({group,glow,gate},{body,solid,lights,level,clock,motion}) {
   const opening={value:0};
   const pilotLocal=new T.Vector3(), eyeLocal=new T.Vector3();
   group.updateWorldMatrix(true,false);
@@ -666,7 +698,11 @@ function forgeCascade({group,glow},{body,solid,lights,level,clock,motion}) {
     eyeLocal.lerpVectors(pilotLocal,eyeLocal,u);
     const along=Math.abs(eyeLocal.z-46);
     const across=Math.max(0,Math.abs(eyeLocal.x)-8,Math.abs(eyeLocal.y-7)-8);
-    opening.value=1-T.MathUtils.smoothstep(Math.hypot(along,across*1.6),4,18);
+    // Once solved, reopen freely on return. Hold the first reveal for
+    // the pilot watching from the outer approach before resuming proximity.
+    const proximity=1-T.MathUtils.smoothstep(Math.hypot(along,across*1.6),4,18);
+    const reveal=1-T.MathUtils.smoothstep(gate.elapsed,4.5,6.5);
+    opening.value=gate.progress*Math.max(proximity,reveal);
   });
 
   const uniforms={clock,opening,grain:{value:noise}};

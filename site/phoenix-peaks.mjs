@@ -253,7 +253,7 @@ function drive(b, radius, teeth, colors) {
   b.column([0, 0, .25], .21, .22, .18, 6, colors.ivory, forward);
 }
 
-function windHall({ Batch, colors, group, glow }) {
+function windHall({ Batch, colors, group, glow, gate }) {
   const b = new Batch(), lights = new Batch();
   const { brass, gold, jade, slate, basalt, ivory } = colors;
   buttresses(b, colors, false);
@@ -338,7 +338,10 @@ function windHall({ Batch, colors, group, glow }) {
     items,
     animate(time, selected) {
       reveal(items, time, selected);
-      wheel.rotation.z = -.34 * time;
+      // Integrate the gust as two extra revolutions, then resume the
+      // original angular velocity without a reset at the end of the gust.
+      const gust=gate?.progress??0;
+      wheel.rotation.z = -.34*time - TAU*2*gust;
       main.rotation.z = .57 * time;
       follower.rotation.z = -.855 * time + .17;
       loom.rotation.z = .18 * Math.sin(time * .77);

@@ -4,6 +4,7 @@ import { EXHIBIT_NAMES } from './phoenix-exhibits.mjs';
 import { buildCoast } from './phoenix-coast.mjs';
 import { buildYards } from './phoenix-yards.mjs';
 import { buildApproach } from './phoenix-approaches.mjs';
+import { createEntrance } from './phoenix-entrances.mjs';
 import { buildPeaks } from './phoenix-peaks.mjs';
 
 const depths = { about: 6, experience: 13, projects: 21, education: 18, skills: 12, contact: 32 };
@@ -168,7 +169,7 @@ function trailGeometry() {
 }
 
 
-export function createWaypoints(destinations) {
+export function createWaypoints(destinations,audio) {
   const group = new THREE.Group(), stations = new Map(), colliders = [];
   for (const destination of destinations) {
     const { id, position, targetYaw } = destination;
@@ -176,11 +177,15 @@ export function createWaypoints(destinations) {
     landing.name = id + '-landing';
     landing.position.copy(position); landing.rotation.y = -targetYaw;
     group.add(landing);
+    const gate=createEntrance(destination,landing,audio);
     const kit = createKit(landing);
-    const {shadow,ripple} = court(kit, destination, colliders);
+    kit.gate=gate;
+    const courtGroup=id==='contact'?new THREE.Group():landing;
+    if(courtGroup!==landing)landing.add(courtGroup);
+    const {shadow,ripple} = court(courtGroup===landing?kit:createKit(courtGroup), destination, colliders);
     const architecture = new THREE.Group();
-    landing.add(architecture);
-    const {items,animate} = builders[id](id,createKit(architecture));
+    courtGroup.add(architecture);
+    const {items,animate} = builders[id](id,{...createKit(architecture),gate});
     const animateApproach = buildApproach(id,kit,colliders);
     landing.updateWorldMatrix(true,true);
     const exhibits = items.map((item,index)=>frameItem(item,landing,EXHIBIT_NAMES[id][index]));
@@ -212,8 +217,8 @@ export function createWaypoints(destinations) {
     const dust = new THREE.Points(fireflies,new THREE.PointsMaterial({
       map:halo,color:'#ffd982',size:.36,opacity:.84,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
     }));
-    landing.add(dust);
-    stations.set(id,{landing,view,shadow,ripple,dust,exhibits,animate,animateApproach});
+    courtGroup.add(dust);
+    stations.set(id,{gate,courtGroup,landing,view,shadow,ripple,dust,exhibits,animate,animateApproach});
   }
   group.updateMatrixWorld(true);
   let selectedStation, selectedIndex = -1, demo = -1, time = 0, arrivalTime = 0;
@@ -249,6 +254,8 @@ export function createWaypoints(destinations) {
 
   return {
     group, colliders, setRoute, clock,
+    entrances:[...stations.values()].map(s=>s.gate),
+    entrance(id){return stations.get(id).gate;},
     getExhibits(id) { return stations.get(id).exhibits; },
     getView(id) { return stations.get(id).view; },
     focusExhibit(id,index = -1) {
@@ -276,6 +283,12 @@ export function createWaypoints(destinations) {
         }
         station.dust.position.y = Math.sin(time*.78)*.54;
         station.dust.rotation.y = Math.sin(time*.47)*.21;
+        station.gate.update(dt,time,reduced);
+        if(id==='contact'){
+          const rise=THREE.MathUtils.smoothstep(station.gate.progress,.22,.96);
+          station.courtGroup.position.y=-26*(1-rise);
+          station.courtGroup.visible=rise>.01;
+        }
         station.animateApproach(time,pilot,eye);
         station.animate(time,active?selectedIndex:-1,active?demo:-1);
       }
