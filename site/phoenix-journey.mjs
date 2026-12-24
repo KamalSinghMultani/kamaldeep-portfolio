@@ -88,9 +88,10 @@ function curvePoint(transition, progress) {
     position.y += point.y * weights[index];
     position.z += point.z * weights[index];
   }
+  const heading = transition.passage ? 1 - Math.max(0, 1 - 3*t) ** 2 : t;
   return {
     position,
-    yaw: transition.startYaw + angleDifference(transition.endYaw - transition.startYaw) * t,
+    yaw: transition.startYaw + angleDifference(transition.endYaw - transition.startYaw) * heading,
     pitch: transition.startPitch * (1 - t),
     bank: transition.startBank * (1 - t),
   };
@@ -121,9 +122,9 @@ function pathIsClear(journey, transition, resolveMotion) {
   return sweep(...transition.points,0);
 }
 
-function beginTransition(journey, pilot, destination, phase, points, duration, resolveMotion) {
+function beginTransition(journey, pilot, destination, phase, points, duration, resolveMotion, passage = false) {
   const transition = {
-    points,
+    points, passage,
     duration: Math.max(.1, duration),
     elapsed: 0,
     startYaw: Number.isFinite(pilot.yaw) ? pilot.yaw : 0,
@@ -162,6 +163,31 @@ export function requestLanding(journey, pilot, destinationId, { resolveMotion } 
     y: entering ? start.y - (start.y-target.y)*.23 : overhead,
   }, { ...target, y: entering ? start.y - (start.y-target.y)*.57 : overhead }, target];
   return beginTransition(journey, pilot, destination, 'landing', points, journey.options.landingDuration, resolveMotion);
+}
+
+// An explicit alternative to free steering. Arc toward the centre before
+// reaching the door so finishing on a side target cannot aim at a pier.
+export function requestPassage(journey, pilot, gate, { resolveMotion } = {}) {
+  const z = gate.passage(pilot.position);
+  if (!z || journey.phase !== 'flying' || pilot.trick || !resolveMotion) return false;
+  const stop = gate.stop;
+  const at = (along, height) => ({
+    x: stop.position.x - Math.sin(stop.targetYaw)*along,
+    y: stop.position.y + height,
+    z: stop.position.z + Math.cos(stop.targetYaw)*along,
+  });
+  const start = { ...pilot.position };
+  const centre = at(z, stop.approachHeight);
+  const offset = distance(start, centre);
+  const duration = 1.65 + (z + offset*.65)/15;
+  // Try the shortest turn first. A wider turn backs away from the lip
+  // before crossing it. Each entire curve goes through the terrain sweep.
+  for (const lead of [Math.min(.79*z + .95*offset, z+5), z+12, z*.54]) {
+    const points = [start, at(lead, stop.approachHeight), at(Math.min(11,z*.3),7), at(0,stop.landingHeight)];
+    if (beginTransition(journey,pilot,stop,'landing',points,duration,resolveMotion,true)) return true;
+  }
+  journey.lastError = 'Move toward the middle of the entrance and try again.';
+  return false;
 }
 
 export function requestDeparture(journey, pilot, { resolveMotion } = {}) {

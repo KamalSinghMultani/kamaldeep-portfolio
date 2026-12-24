@@ -277,7 +277,7 @@ function harbour(kit,{body,lights,solid,level,clock,motion}) {
       rock(body,x*1.57,level-3,z,10,h+6+sample(j)*16,10,j+side);
     }
     // Moored junks make a narrow, brightly lit threshold at the harbour mouth.
-    const x=side<0?-10.8:14,z=side<0?28:42;
+    const x=side*14,z=side<0?28:42;
     body.column([x,level+1.7,z],5.3,3.1,4.2,8,wood);
     solid.column([x,level+2,z],5.2,3.6,5,8,wood);
     for(let j=0;j<4;j++)body.column([x,level+1+j*.91,z],4.1+j*.48,4+j*.48,.18,8,j===2?mint:gold);
@@ -427,10 +427,11 @@ function squall(kit,clock,level,motion) {
 }
 
 function beacon(kit,{body,solid,lights,level,motion,clock}){
-  breakers(kit,clock,level);
-  squall(kit,clock,level,motion);
+  breakers(kit.exterior,clock,level);
+  squall(kit.exterior,clock,level,motion);
   // Staggered basalt paving and low tidal stacks lead to the keep.
   const path=new Batch(),lamps=new Batch(),glows=[];
+  const harbor=kit.exterior;
   for(let i=0;i<19;i++){
     const z=6.6+i*2.4, x=1.85*sin(i*.34), h=level+2.1+.21*sin(i);
     for(let j=-1;j<=1;j++){
@@ -445,7 +446,7 @@ function beacon(kit,{body,solid,lights,level,motion,clock}){
         path.column([edge,h+.5,z],.33,.56,2.8,6,ink);
         path.column([edge,h+1.95,z],.41,.41,.22,6,gold);
         lamps.column([edge,h+2.21,z],.08,.31,.43,6,amber);
-        glows.push({lamp:kit.glow([edge,h+2.3,z],amber,3.6,0),at:(18-i)*.026+.1});
+        glows.push({lamp:harbor.glow([edge,h+2.3,z],amber,3.6,0),at:(18-i)*.026+.1});
       }
       const rise=sample(i*7+side)**3*15+1.6;
       const sx=side*(13+sample(i*9+side)*12);
@@ -468,7 +469,7 @@ function beacon(kit,{body,solid,lights,level,motion,clock}){
         transformed.y-=6.*(1.-smoothstep(onset,onset+.18,lift));
       `);
     };
-    kit.group.add(segment);
+    harbor.group.add(segment);
   }
   motion.push(()=>{
     lift.value=kit.gate.progress;
@@ -702,7 +703,11 @@ function forgeCascade({group,glow,gate},{body,solid,lights,level,clock,motion}) 
     // the pilot watching from the outer approach before resuming proximity.
     const proximity=1-T.MathUtils.smoothstep(Math.hypot(along,across*1.6),4,18);
     const reveal=1-T.MathUtils.smoothstep(gate.elapsed,4.5,6.5);
-    opening.value=gate.progress*Math.max(proximity,reveal);
+    // Don't close again on someone who solved the seals from a hover.
+    const approach=T.MathUtils.smoothstep(pilotLocal.z,46,55) *
+      (1-T.MathUtils.smoothstep(pilotLocal.z,82,86)) *
+      (1-T.MathUtils.smoothstep(Math.abs(pilotLocal.x),16,21));
+    opening.value=gate.progress*Math.max(proximity,reveal,approach);
   });
 
   const uniforms={clock,opening,grain:{value:noise}};
@@ -875,7 +880,9 @@ function forgeCascade({group,glow,gate},{body,solid,lights,level,clock,motion}) 
 }
 
 function forge(kit,{body,solid,lights,level,motion,clock}){
-  forgeCascade(kit,{body,solid,lights,level,clock,motion});
+  const cliff=new Batch(),markers=new Batch();
+  forgeCascade(kit.exterior,{body:cliff,solid,lights:markers,level,clock,motion});
+  kit.exterior.group.add(cliff.mesh('Cascade headland'),markers.mesh('Pilot lights',true));
   motion.push(buildForgeDrive(kit,solid,clock));
   for(let i=0;i<9;i++){
     const z=-16+i*7;
@@ -949,13 +956,107 @@ function spray(kit,{level,clock},cascade){
 
 }
 
+// Build the outside separately. Each closed landmark still has a silhouette
+// from the sea and from above, without rendering the exhibits through cracks.
+function headland(id,{group,gate},colliders) {
+  const bank=new Batch(),front=gate.z-1;
+  if(id==='experience'){
+    // Two flanking breakwaters frame the harbour mouth. The channel beyond
+    // them is hidden until the drawbridge lifts.
+    for(const sign of [-1,1]){
+      for(let j=0;j<12;j++){
+        const x=sign*(18+3*sin(j*.71)),z=front-j*5;
+        rock(bank,x,-3,z,5,5+sample(j)*3,6,j);
+        bank.column([x,1,z],.46,.69,6,7,wood);
+        bank.column([x,3.8,z],.55,.62,.34,8,gold);
+        if(j)bank.beam([x,2.7,z],[sign*(18+3*sin((j-1)*.71)),2.7,z+5],.14,wood);
+      }
+    }
+    group.add(bank.mesh('Harbour breakwaters'));
+    return;
+  }
+  if(!['about','projects','education'].includes(id))return;
+  const grove=id==='about', alpine=id==='education';
+  const base=grove?-5:alpine?-24:-34;
+  const height=grove?20:alpine?26:23;
+  const outer=new Batch();
+  // An irregular, continuous ridge over the passage. Join adjacent
+  // cross sections edge to edge so the sky cannot show between boulders.
+  const rings=[];
+  for(let i=0;i<=12;i++){
+    const z=front-(front+23)*i/12;
+    const ridge=Math.sin(PI*i/12);
+    const row=[];
+    for(let j=0;j<=12;j++){
+      const a=j*PI/12, seed=i*31+j;
+      const width=17+sample(seed)*2.4+ridge*2.2;
+      const x=width*cos(a);
+      const y=(j===0||j===12) ? base : 9+(height-9+ridge*(alpine?8:3)+sample(seed)*2)*sin(a);
+      const pt=[x,y,z+sample(seed+153)*1.7];
+      row.push(pt);
+      if(i && j){
+        const prev=rings[i-1];
+        const verts=[prev[j-1],prev[j],pt,pt,row[j-1],prev[j-1]];
+        for(let k=0;k<2;k++){
+          const face=new T.BufferGeometry();
+          face.setAttribute('position',new T.Float32BufferAttribute(verts.slice(k*3,k*3+3).flat(),3));
+          outer.add(face,stone[Math.floor(sample(seed+93*k)*stone.length)], [0,0,0]);
+        }
+      }
+      if(j===0||j===12)continue;
+      const green=grove || (!alpine && sample(seed+12)>.74);
+      const h=1.7+sample(seed+212)*2.4;
+      rock(bank,x,y,z,4.8,h,5.7,seed);
+      if(green){
+        const tint=['#0c4735','#186043','#294f35','#126051','#244837'][seed%5];
+        bank.add(new T.IcosahedronGeometry(1),tint,[x,y+h*.78,z],[.23,seed,.2],[4.6,h*.72,4.4]);
+        if(j%2===0)palms(bank,x,y+h*1.21,z,1.45);
+      }else if(alpine && j%2===0){
+        bank.column([x,y+h*.53,z],.43,3.8,4+h,5,'#394668',[.25,seed,.19]);
+      }
+    }
+    rings.push(row);
+  }
+  // Talus and vegetation soften the vertical water line on exposed flanks.
+  for(const side of [-1,1])for(let i=0;i<=14;i++){
+    const z=front-(front+23)*i/14, r=sample(i+60*side);
+    const x=side*(18+2.7*sin(i*.65)+r*2), y=5+4*cos(i*1.74);
+    rock(bank,x,base*.5,z,5+r*2,y-base*.54+4,5,i);
+    if(grove){
+      rock(bank,x+side*2,0,z+1,4+r*2,3+r*4,5,i+2);
+      palms(bank,x+side*3,3+r*2,z,1.5);
+    }
+  }
+  for(let j=0;j<11;j++)rock(bank,(j-5)*3.4,base*.5,-23,5,Math.abs(base)*.5+height+3,5,j);
+  const ridge=outer.mesh(id+' ridge');
+  group.add(ridge,bank.mesh(grove?'Emerald canopy':alpine?'Observatory spurs':'Basalt terraces'));
+  colliders.push(ridge);
+}
+
 export function buildApproach(id,kit,colliders) {
+  headland(id,kit.exterior,colliders);
   if(id==='education'||id==='skills')return buildMountain(id,kit,colliders);
   const body=new Batch(), lights=new Batch(), solid=new Batch(), motion=[];
   const clock={value:0}, level={about:-2.4,experience:-3.6,projects:-2.1,contact:-5.3}[id];
   const world={body,lights,solid,clock,level,motion};
-  channel(kit,id,clock,level);
-  if(id==='about'||id==='contact')spray(kit,world,id==='about');
+  channel(id==='projects'?kit:kit.exterior,id,clock,level);
+  if(id==='experience'){
+    const mist=new T.BufferGeometry(),points=[];
+    for(let i=0;i<80;i++) points.push((sample(i)-.5)*30,2+sample(i+40)*9,sample(i+80)*42-8);
+    mist.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    const fog=new T.Points(mist,new T.PointsMaterial({
+      map:halo,size:37,color:'#607e91',transparent:true,depthWrite:false
+    }));
+    fog.name='Harbour fog';
+    kit.exterior.group.add(fog);
+    motion.push(t=>{
+      fog.position.x=2.3*sin(.53*t);
+      fog.position.y=1.1*cos(.42*t);
+      fog.material.opacity=.84*(1-T.MathUtils.smoothstep(kit.gate.progress,.05,.8));
+      fog.visible=fog.material.opacity>0;
+    });
+  }
+  if(id==='about'||id==='contact')spray(id==='about'?kit:kit.exterior,world,id==='about');
   ({about:quay,experience:harbour,projects:forge,contact:beacon})[id](kit,world);
   kit.group.add(body.mesh(id+' approach'));
   if(lights.positions.length) kit.group.add(lights.mesh(id+' approach lights',true));

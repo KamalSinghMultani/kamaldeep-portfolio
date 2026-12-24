@@ -5,7 +5,7 @@ import { createCollisionWorld } from './phoenix-collision.mjs';
 import { createCameraState, updateCameraRig } from './phoenix-camera.mjs';
 import { prepareIsland, createPhoenixVisual } from './phoenix-model.mjs';
 import { readFlightCommands } from './phoenix-input.mjs';
-import { DESTINATIONS, createJourney, nearestDestination, landingAvailability, requestLanding, requestDeparture, updateJourney, cancelLanding, resetJourney } from './phoenix-journey.mjs';
+import { DESTINATIONS, createJourney, nearestDestination, landingAvailability, requestLanding, requestPassage, requestDeparture, updateJourney, cancelLanding, resetJourney } from './phoenix-journey.mjs';
 import { createWaypoints } from './phoenix-waypoints.mjs';
 import { islandSky } from './phoenix-approaches.mjs';
 import { plotRoute, distance, onApproach } from './phoenix-route.mjs';
@@ -158,7 +158,7 @@ function updateCamera(dt, snap = false) {
       // Settle into the landmark framing during the descent, before the
       // exhibit opens. Keep the pilot in view when crossing an overhang.
       const view = waypoints.getView(journey.destination.id);
-      const t = THREE.MathUtils.smoothstep(journey.progress, 0, 1);
+      const t = THREE.MathUtils.smoothstep(journey.progress, journey.transition?.passage ? .58 : 0, 1);
       camera.fov = THREE.MathUtils.lerp(chase.fov,frameLandmark(view),t);
       const width = Math.max(1,canvas.clientWidth), height = Math.max(1,canvas.clientHeight);
       camera.setViewOffset(width,height,0,height*.035*t,width,height);
@@ -184,6 +184,11 @@ function updateCamera(dt, snap = false) {
   camera.position.copy(cameraPosition); camera.lookAt(cameraFocus);
   camera.fov = THREE.MathUtils.damp(camera.fov, 57, 2.5, dt);
   camera.updateProjectionMatrix();
+}
+
+function openPassage() {
+  if (flight.trick || journey.phase !== 'flying') return;
+  return waypoints.entrances.find(gate => gate.passage(flight.position));
 }
 
 function updateHUD() {
@@ -212,11 +217,13 @@ function updateHUD() {
   updateCourse();
   const nearby = landingAvailability(journey, flight);
   const showLanding = journey.phase === 'flying' && !paused && !overview && nearby.horizontalDistance < 24 && Math.abs(nearby.verticalDistance) < 30;
+  const passage = !paused && !overview && openPassage();
   if (showLanding) prepareResume(nearby.destination);
-  $('landing-action').hidden = !showLanding || !waypoints.entrance(nearby.destination.id).ready;
-  $('flight-land').disabled = !nearby.canLand;
-  $('flight-land').textContent = nearby.destination ? `Land at ${STATION_NAMES[nearby.destination.id]}` : 'Land';
-  $('landing-hint').textContent = nearby.canLand ? 'Enter to land · release to hover' : nearby.reason;
+  $('landing-action').hidden = !passage && !(showLanding && waypoints.entrance(nearby.destination.id).ready);
+  $('flight-land').disabled = !passage && !nearby.canLand;
+  $('flight-land').textContent = passage ? 'Fly through & land' : `Land at ${STATION_NAMES[nearby.destination.id]}`;
+  $('landing-hint').textContent = passage ? 'Enter for a guided landing · or steer freely' :
+    nearby.canLand ? 'Enter to land · release to hover' : nearby.reason;
   $('flight-cancel-landing').hidden = paused || journey.phase !== 'landing';
   if (performance.now() > feedbackUntil) $('flight-feedback').textContent = '';
 }
@@ -362,13 +369,22 @@ function applyJourneyPose() {
 
 function land() {
   if (!started || paused || overview || journey.phase !== 'flying') return;
-  if(!waypoints.entrance(nearestDestination(flight.position).destination.id).ready){
-    feedback('Complete the entrance or choose Skip');return;
+  const passage = openPassage();
+  const nearest = waypoints.entrance(nearestDestination(flight.position).destination.id);
+  if (!passage && !nearest.ready) {
+    feedback(nearest.completed ? 'Passage opening…' : 'Complete the entrance or choose Skip');
+    return;
   }
-  if (!requestLanding(journey, flight, undefined, { resolveMotion: collision.constrainMotion })) {
+  const options = { resolveMotion: collision.constrainMotion };
+  const accepted = passage ? requestPassage(journey, flight, passage, options)
+    : requestLanding(journey, flight, nearest.id, options);
+  if (!accepted) {
     feedback(journey.lastError); canvas.focus({ preventScroll: true }); return;
   }
   if (!$('flight-credits').hidden) showCredits(false);
+  clearInput();
+  feedback('');
+  canvas.focus({ preventScroll: true });
   prepareResume(journey.destination);
   waypoints.setRoute([]);
   applyJourneyPose();
@@ -570,10 +586,12 @@ async function initialize() {
   waypoints.focusExhibit(arrival.id);
   waypoints.animate(0,flight.position);
   phoenix.update(0,0,1);
+  waypoints.warmInteriors(true);
   await renderer.compileAsync(scene, camera);
   renderer.setViewport(0,0,4,4);
   renderer.render(scene,camera);
   renderer.setViewport(0,0,canvas.clientWidth,canvas.clientHeight);
+  waypoints.warmInteriors(false);
   phoenix.reset();
   waypoints.focusExhibit(null);
   const preview=params.get('tour');

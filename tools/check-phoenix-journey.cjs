@@ -8,7 +8,7 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
   const local = file => pathToFileURL(path.resolve(file)).href;
   const {
     DESTINATIONS, createJourney, nearestDestination, landingAvailability,
-    requestLanding, updateJourney, requestDeparture, cancelLanding, resetJourney,
+    requestLanding, requestPassage, updateJourney, requestDeparture, cancelLanding, resetJourney,
   } = await import(local('site/phoenix-journey.mjs'));
   const THREE = await import(local('site/vendor/three.module.min.js'));
   const { createCollisionWorld } = await import(local('site/phoenix-collision.mjs'));
@@ -203,6 +203,17 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
     const world = (x,y,z) => new THREE.Vector3(x,y,z).applyMatrix4(game.group.matrixWorld);
     const local = p => new THREE.Vector3().copy(p).applyMatrix4(game.frame);
     assert(!game.ready && !game.completed);
+    const interior = game.group.getObjectByName(stop.id+' interior');
+    const angles = [[0,10,game.z+20],[0,48,0],[0,-30,0],[-40,10,0],[40,10,0],[0,8,-50],[30,40,game.z]];
+    for (const angle of angles) {
+      platforms.animate(.01, outside, false, world(...angle));
+      assert(!interior.visible, stop.id+' hides the court at '+angle);
+      for (const item of platforms.getExhibits(stop.id)) {
+        assert(interior.getObjectById(item.mesh.id),stop.id+' contains '+item.name);
+      }
+    }
+    const passageOptions = {resolveMotion:landingWorld.constrainMotion};
+    assert(!requestPassage(createJourney(), {position:outside}, game, passageOptions));
     const blocked = landingWorld.constrainMotion(outside,inside,1.2);
     assert(blocked.hit && Math.abs(local(blocked.position).z - game.threshold) < .05,
       stop.id+' protects the entrance while closed');
@@ -244,10 +255,27 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
     assert(game.completed&&!game.ready);
     platforms.animate(.45*game.duration,far);
     assert(game.progress>0&&game.progress<1,'Opening continues from far away');
+    assert(!requestPassage(createJourney(), {position:outside}, game, passageOptions));
+    for (const angle of angles.slice(1)) assert(!game.revealed(world(...angle)),stop.id+' protected during opening');
     platforms.animate(.54*game.duration,far);
     assert(!game.ready && landingWorld.clipCamera(outside,inside,1.2).hit,stop.id+' blocks until the opening finishes');
     platforms.animate(.02*game.duration,far);
-    assert(game.ready);
+    assert(game.ready && interior.visible);
+    for (const [x,y,z] of game.points) {
+      const start = world(x,y,Math.max(z,game.threshold));
+      assert(!landingWorld.clipCamera(start,world(x,y,0),1.2).hit, stop.id+' clear straight flight from '+x);
+    }
+    for (const point of [outside,blocked.position,...game.points.map(([x,y,z])=>world(x,y,Math.max(z,game.threshold)))]) {
+      const visitor={position:{x:point.x,y:point.y,z:point.z},yaw:stop.targetYaw+.5}, guided=createJourney();
+      assert(requestPassage(guided,visitor,game,passageOptions), stop.id+' guided approach accepted');
+      advance(guided,visitor,9,30,passageOptions);
+      assert.equal(guided.sectionId,stop.id);
+    }
+    const interrupted = createJourney();
+    assert(requestPassage(interrupted,{position:outside},game,passageOptions));
+    assert(cancelLanding(interrupted));
+    assert.equal(interrupted.phase,'flying');
+    assert(!requestPassage(createJourney(),{position:world(0,8,-25)},game,passageOptions));
     assert(!landingWorld.clipCamera(outside,inside,1.2).hit,stop.id+' passage opens without rebuilding the world');
     assert.equal(cues.filter(([id,event])=>id===stop.id&&event==='hit').length,game.targets.length);
     assert.equal(cues.filter(([id,event])=>id===stop.id&&event==='open').length,1);
@@ -307,6 +335,7 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
   seals.press(1,atForge(52));
   platforms.animate(7.5,far);
   assert(gate(57,74) > 0 && gate(57,74) < 1,'The falls part progressively');
+  assert.equal(gate(68,85),1,'The solved waterfall stays open at the hover point');
   assert.equal(gate(46,63),1,'The entrance is clear before the phoenix crosses');
   assert.equal(gate(19,49),1,'Keep the longer portrait camera arm clear');
   assert.equal(gate(0,14),0,'The water closes behind the perch');

@@ -715,7 +715,7 @@ function windTrails({group,Batch},clock) {
 function windward(kit, stone, lamps, shell){
   const {Batch,colors,group}=kit;
   const cloth=new Batch();
-  const clouds=cloudBelt(kit);
+  const clouds=cloudBelt(kit.exterior);
   for(const s of [-1,1]){
     // Jagged flanks frame the open span under the sails.
     const flankZ=s===1 ? -8 : -15;

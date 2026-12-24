@@ -9,9 +9,9 @@ const games={
   about:{z:35,duration:2.6,title:'Follow the butterflies',noun:'butterfly',ordered:true,
     points:[[-4,8,47],[4.3,9,44],[0,10,41]]},
   experience:{z:44,duration:2.6,title:'Hold to light both fires',noun:'brazier',
-    points:[[-9.4,7.3,47],[9.4,7.3,47]]},
+    points:[[-7,7.3,47],[7,7.3,47]]},
   projects:{z:46,duration:2.35,title:'Strike each seal on gold',noun:'seal',
-    points:[[-10.6,4,52],[10.6,4,52]]},
+    points:[[-6,5.5,52],[6,5.5,52]]},
   education:{z:32,duration:2.8,title:'Trace the brightest stars',noun:'star',ordered:true,
     points:[[-8,7,33.5],[-4.4,12,33.5],[0,9.1,33.5],[4.6,13,33.5],[8,7.6,33.5]]},
   skills:{z:21,duration:3.9,title:'Ride the wind rings',noun:'wind ring',ordered:true,
@@ -43,7 +43,7 @@ export function createEntrance(stop,group,audio) {
   const frame=group.matrixWorld.clone().invert();
   const local=new T.Vector3();
   const gate={
-    ...spec,id,group,frame,elapsed:0,completed:false,count:0,progress:0,near:false,nearTime:0,charging:-1,
+    ...spec,id,stop,group,frame,elapsed:0,completed:false,count:0,progress:0,near:false,nearTime:0,charging:-1,
     targets:spec.points.map((point,i)=>{
       const node=new T.Group();
       node.name=id+' '+spec.noun+' '+(i+1);
@@ -113,11 +113,28 @@ export function createEntrance(stop,group,audio) {
     // The closed volume ends just behind the targets. Leave room for the
     // 1.2-unit pilot sphere to fly up to the last butterfly and the seals.
     get threshold(){return this.z+6;},
+    revealed(eye){
+      if(!this.completed || !this.progress)return false;
+      if(this.ready)return true;
+      // During the reveal only a camera looking in through the mouth sees
+      // the court. Orbit and side views cannot preview a locked landing.
+      local.copy(eye).applyMatrix4(frame);
+      const range=local.z-this.z;
+      return range>=0 && range<90 && Math.abs(local.x)<16+range*.32 && Math.abs(local.y-8)<12+range*.2;
+    },
     // The controls, including Skip, are only available on the approach side.
     distance(pilot){
       local.copy(pilot).applyMatrix4(frame);
       if(Math.abs(local.x)>16||Math.abs(local.y-8)>10||local.z<this.threshold-.1||local.z>this.z+36)return Infinity;
       return Math.hypot(local.x,local.y-8,(local.z-this.z)*.42);
+    },
+    // Keep the guided approach available if the pilot has already started
+    // through the doorway, but never offer it behind or above the court.
+    passage(pilot){
+      if(!this.ready)return 0;
+      local.copy(pilot).applyMatrix4(frame);
+      return Math.abs(local.x)<=16 && Math.abs(local.y-8)<=10 &&
+        local.z>9 && local.z<=this.z+36 ? local.z : 0;
     },
     approach(pilot){
       if(this.completed||!Number.isFinite(this.distance(pilot)))return;
@@ -342,6 +359,7 @@ function experience(gate){
   return (time,p)=>{
     for(const [i,leaf] of leaves.entries()){
       const t=targets[i];
+      t.node.position.x=t.point.x+posts[i]*4.4*p;
       leaf.rotation.z=-posts[i]*1.26*p;
       const dx=-posts[i]*(2.1+8.66*cos(1.26*p)-9.7*sin(1.26*p));
       const dy=8.66*sin(1.26*p)+9.7*cos(1.26*p)-17.3;
@@ -376,9 +394,11 @@ function projects(gate){
     }
     seals.push(mesh(t.node,face,'Seal of the tides',true));
   }
-  return time=>{
+  return (time,p)=>{
     for(const [i,m] of seals.entries()){
       const t=gate.targets[i];
+      t.node.position.x=t.point.x+(i?1:-1)*4.6*p;
+      t.node.position.y=t.point.y-1.5*p;
       m.rotation.z=(i?1:-1)*(.26*time+smooth(t.age,0,1)*PI*2);
       m.scale.setScalar(1+.22*sin(PI*Math.min(1,t.age)));
       t.lamp.material.color.set(t.lit?ice:t.aligned?'#ffaa19':'#62e9ff');
@@ -536,6 +556,13 @@ function skills(gate){
     const a=i*2.4,r=8+seed(i)*14;
     fog.add(new T.IcosahedronGeometry(1,1),'#bdddee',[r*1.3*cos(a),r*sin(a),seed(i)*3],
       [i,0,0],[3+seed(i+30)*5,3.6,3]);
+  }
+  // Carry the bank around the lee side and over the summit so the veil
+  // also reads as a cloud from above and from the back of the island.
+  for(let i=0;i<56;i++){
+    const a=i*2.4,r=9+seed(i+42)*11;
+    fog.add(new T.IcosahedronGeometry(1,1),i%2?'#c1ddec':'#98b9d9',
+      [r*cos(a),4+seed(i)*7,-z+4+r*sin(a)],[i,a,0],[6+seed(i)*4,5.2,7.5]);
   }
   const banks=mesh(group,fog,'Rolling cloud banks',true);
   banks.position.copy(veil.position);
@@ -703,7 +730,10 @@ export function createChallengeControls(waypoints,canvas,camera) {
       }
       if(chosen!==current){
         release();
-        if(current)current.near=false;
+        if(current){
+          current.near=false;
+          if(root.contains(document.activeElement))canvas.focus({preventScroll:true});
+        }
         current=chosen;
         root.hidden=!current;
       }

@@ -188,13 +188,17 @@ export function createWaypoints(destinations,audio) {
     barrier.collisionEnabled = () => !gate.ready;
     landing.add(barrier);
     colliders.push(barrier);
-    const kit = createKit(landing);
-    kit.gate=gate;
-    const courtGroup=id==='contact'?new THREE.Group():landing;
-    if(courtGroup!==landing)landing.add(courtGroup);
-    const {shadow,ripple} = court(courtGroup===landing?kit:createKit(courtGroup), destination, colliders);
+    // Nothing behind the door participates in a locked render, including
+    // additive sprites and transparent water effects that can leak through gaps.
+    const inside = new THREE.Group();
+    inside.name = id+' interior';
+    inside.visible = false;
+    landing.add(inside);
+    const exterior = { ...createKit(landing), gate };
+    const kit = { ...createKit(inside), gate, exterior };
+    const {shadow,ripple} = court(kit, destination, colliders);
     const architecture = new THREE.Group();
-    courtGroup.add(architecture);
+    inside.add(architecture);
     const {items,animate} = builders[id](id,{...createKit(architecture),gate});
     const animateApproach = buildApproach(id,kit,colliders);
     landing.updateWorldMatrix(true,true);
@@ -227,8 +231,8 @@ export function createWaypoints(destinations,audio) {
     const dust = new THREE.Points(fireflies,new THREE.PointsMaterial({
       map:halo,color:'#ffd982',size:.36,opacity:.84,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
     }));
-    courtGroup.add(dust);
-    stations.set(id,{gate,courtGroup,landing,view,shadow,ripple,dust,exhibits,animate,animateApproach});
+    inside.add(dust);
+    stations.set(id,{gate,inside,landing,view,shadow,ripple,dust,exhibits,animate,animateApproach});
   }
   group.updateMatrixWorld(true);
   let selectedStation, selectedIndex = -1, demo = -1, time = 0, arrivalTime = 0;
@@ -266,6 +270,10 @@ export function createWaypoints(destinations,audio) {
     group, colliders, setRoute, clock,
     entrances:[...stations.values()].map(s=>s.gate),
     entrance(id){return stations.get(id).gate;},
+    // Only used for the off-screen shader warmup, before the first frame.
+    warmInteriors(show) {
+      for (const station of stations.values()) station.inside.visible=show;
+    },
     getExhibits(id) { return stations.get(id).exhibits; },
     getView(id) { return stations.get(id).view; },
     focusExhibit(id,index = -1) {
@@ -294,10 +302,11 @@ export function createWaypoints(destinations,audio) {
         station.dust.position.y = Math.sin(time*.78)*.54;
         station.dust.rotation.y = Math.sin(time*.47)*.21;
         station.gate.update(dt,time,reduced);
+        station.inside.visible = station.gate.revealed(eye);
         if(id==='contact'){
           const rise=THREE.MathUtils.smoothstep(station.gate.progress,.22,.96);
-          station.courtGroup.position.y=-26*(1-rise);
-          station.courtGroup.visible=rise>.01;
+          station.inside.position.y=-36*(1-rise);
+          station.inside.visible &&= rise>.01;
         }
         station.animateApproach(time,pilot,eye);
         station.animate(time,active?selectedIndex:-1,active?demo:-1);
