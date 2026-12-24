@@ -189,11 +189,12 @@ function observatory({ Batch, colors, glow, group }) {
     items.push({ mesh, focus: position });
   }
   group.add(b.mesh('Archivolt and reading gallery'), stars.mesh('Engraved constellations', true));
-  return { items, animate(time, selected) {
-    orbit.rotation.z = time * .24;
+  return { items, animate(time, selected, progress, variation) {
+    const turn=THREE.MathUtils.smoothstep(progress,0,1);
+    orbit.rotation.z = time * .24 + (selected===1 ? TAU*turn : 0);
     orbit.rotation.x = .12 * Math.sin(time * .63);
-    items[0].mesh.position.y = 3.34 + .07 * Math.sin(time * 1.4);
-    items[2].mesh.rotation.z = .055 * Math.sin(time * .63);
+    items[0].mesh.position.y = 3.34 + .07 * Math.sin(time * 1.4) + (selected===0 ? .38*Math.sin(turn*Math.PI) : 0);
+    items[2].mesh.rotation.z = selected===2 ? (variation%2 ? 1-2*turn : variation ? 2*turn-1 : 1) : .055*Math.sin(time*.63);
     reveal(items, time, selected);
   } };
 }
@@ -336,15 +337,17 @@ function windHall({ Batch, colors, group, glow, gate }) {
   const items = [{ mesh: loom, focus: loomCenter }, { mesh: wheel, focus: hub }, { mesh: main, focus: gearCenter }];
   return {
     items,
-    animate(time, selected) {
+    animate(time, selected, progress) {
       reveal(items, time, selected);
+      const turn=TAU*THREE.MathUtils.smoothstep(progress,0,1);
       // Integrate the gust as two extra revolutions, then resume the
       // original angular velocity without a reset at the end of the gust.
       const gust=gate?.progress??0;
-      wheel.rotation.z = -.34*time - TAU*2*gust;
-      main.rotation.z = .57 * time;
-      follower.rotation.z = -.855 * time + .17;
-      loom.rotation.z = .18 * Math.sin(time * .77);
+      wheel.rotation.z = -.34*time - TAU*2*gust - (selected===1 ? turn : 0);
+      const driveTurn=selected===2 ? turn*2 : 0;
+      main.rotation.z = .57 * time + driveTurn;
+      follower.rotation.z = -.855 * time + .17 - 1.5*driveTurn;
+      loom.rotation.z = .18 * Math.sin(time * .77) + (selected===0 ? turn : 0);
     },
   };
 }

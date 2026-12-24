@@ -141,6 +141,7 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
   const { createWaypoints } = await import(local('site/phoenix-waypoints.mjs'));
   const { ISLAND_TRAIL, plotRoute, onApproach } = await import(local('site/phoenix-route.mjs'));
   const { EXHIBIT_NAMES, STATION_NAMES, getExhibitRecords } = await import(local('site/phoenix-exhibits.mjs'));
+  const { drawExhibit } = await import(local('site/phoenix-art.mjs'));
   const { createFlightState, stepFlight } = await import(local('site/phoenix-flight-core.mjs'));
   const { root, solid } = prepareIsland(await loadGeometry('site/media/phoenix-island/island.glb'), DESTINATIONS);
   const cues=[];
@@ -359,12 +360,25 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
   const { sections } = JSON.parse(fs.readFileSync('dist/site/phoenix-resume.json', 'utf8'));
   const ray = new THREE.Raycaster();
   const down = new THREE.Vector3(0, -1, 0), up = new THREE.Vector3(0, 1, 0);
+  const drawings = new Set();
   for (const stop of stations) {
     const section = sections.find(item => item.id === stop.id);
     const names = EXHIBIT_NAMES[stop.id], entries = getExhibitRecords(section);
     assert(STATION_NAMES[stop.id] && names.length === 3 && new Set(names).size === names.length);
     assert.equal(entries.length, names.length, `Every inspectable object has a record at ${stop.name}`);
-    for (const { subject, caption, notes } of entries) {
+    for (const [index,record] of entries.entries()) {
+      const {subject,caption,notes}=record;
+      const drawing=drawExhibit(stop.id,index);
+      assert.match(drawing.art,/^<svg /);
+      assert(!/NaN|undefined|Infinity/.test(drawing.art));
+      assert(!drawings.has(drawing.art),names[index]+' has its own illustration');
+      drawings.add(drawing.art);
+      if(stop.id==='contact')assert(record.links.length>0);
+      else {
+        assert(drawing.action);
+        assert.notEqual(drawing.art,drawExhibit(stop.id,index,1).art);
+      }
+      if(drawing.routeId)assert(DESTINATIONS.some(stop=>stop.id===drawing.routeId));
       assert(typeof subject === 'string' && subject.trim() && typeof caption === 'string' && caption.trim());
       assert(notes.every(note => typeof note === 'string' && note.trim()));
     }

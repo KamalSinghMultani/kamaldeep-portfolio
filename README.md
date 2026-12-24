@@ -27,8 +27,9 @@ or choose **Skip**. The trail continues inside once the gate finishes opening.
 Use **Enter** or **Fly through & land** for an assisted approach from the entrance.
 **X** or **Escape** returns control. To fly manually, release above the landing
 circle and press **Enter** to land.
-Choose a gold diamond or use **← / →** to inspect an object. **Escape** returns
-to the full scene. Chart a course to another landmark to see the flight path,
+Choose a gold diamond or use **← / →** to inspect an object. Click its
+illustration to turn the compass, compare systems, or try a project simulation.
+Beacon Tower links open only when you select them. **Escape** returns to the full scene. Chart a course to another landmark to see the flight path,
 or choose **Fly away** to explore freely. The Tide Forge contains interactive
 demonstrations of three portfolio projects.
 

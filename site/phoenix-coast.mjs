@@ -174,10 +174,14 @@ function moonGate(kit) {
   needle.position.set(0,6,z+.56);
   const star = glow([0,6,z+1.4],aqua,3.3,.75);
   const items = [{mesh:needle,focus:[0,6,z+1.1]},starAtlas(kit),goldenQuill(kit)];
-  return {items, animate(time,selected) {
-    needle.rotation.z = .15 * sin(.49*time) + (selected === 0 ? .17*sin(1.1*time) : 0);
-    star.material.opacity = .56 + .16 * sin(2.2*time);
-    items[2].mesh.position.y = .11*sin(time*1.4);
+  return {items, animate(time,selected,progress,variation) {
+    const t=Math.min(1,Math.max(0,progress)*2);
+    const ease=t*t*(3-2*t);
+    const turn=variation ? variation-1+ease : 0;
+    needle.rotation.z = selected===0 ? PI/2-turn*tau/3 : .15*sin(.49*time);
+    star.material.opacity = .56 + .16*sin(2.2*time);
+    items[1].mesh.children[0].material.color.setScalar(selected===1 ? 1+sin(PI*t)*2 : 1);
+    items[2].mesh.position.y = .11*sin(time*1.4)+(selected===2 ? .61*sin(PI*t) : 0);
   }};
 }
 

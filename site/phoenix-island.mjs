@@ -331,8 +331,8 @@ const guide = createExhibitGuide({
   },
   onNextStop: leaveResume,
   onDepart: () => leaveResume(),
-  onDemonstrate(id, index) {
-    waypoints.setDemonstration(id, index, true);
+  onDemonstrate(id, index, variation) {
+    waypoints.setDemonstration(id, index, variation);
     wake();
   },
 });
@@ -612,6 +612,7 @@ async function initialize() {
 function startFlight(reduceMotion) {
   if (!loaded) return;
   quiet = reduceMotion;
+  app.dataset.quiet = String(quiet);
   soundButton.hidden=false;
   audio.enable(true);
   started = true; paused = false; overview = false; app.dataset.mode = 'flying';

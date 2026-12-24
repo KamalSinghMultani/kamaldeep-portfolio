@@ -235,7 +235,7 @@ export function createWaypoints(destinations,audio) {
     stations.set(id,{gate,inside,landing,view,shadow,ripple,dust,exhibits,animate,animateApproach});
   }
   group.updateMatrixWorld(true);
-  let selectedStation, selectedIndex = -1, demo = -1, time = 0, arrivalTime = 0;
+  let selectedStation, selectedIndex = -1, demo = -1, variation = 0, time = 0, arrivalTime = 0;
   const clock = { value: 0 };
   const sparkGeometry = trailGeometry();
   const sparkMaterial = new THREE.MeshBasicMaterial({vertexColors: true, toneMapped: false});
@@ -282,8 +282,10 @@ export function createWaypoints(destinations,audio) {
       selectedIndex = index;
       demo = -1;
     },
-    setDemonstration(id,index,active) {
-      demo = active && id==='projects' && selectedStation===id && index===selectedIndex ? 0 : -1;
+    setDemonstration(id,index,step) {
+      if (selectedStation!==id || index!==selectedIndex) return;
+      demo = 0;
+      variation = step;
     },
     animate(dt, pilot, reduced=false, eye=pilot) {
       if (demo>=0) demo = reduced ? 1 : Math.min(1,demo+dt/1.8);
@@ -309,7 +311,7 @@ export function createWaypoints(destinations,audio) {
           station.inside.visible &&= rise>.01;
         }
         station.animateApproach(time,pilot,eye);
-        station.animate(time,active?selectedIndex:-1,active?demo:-1);
+        station.animate(time,active?selectedIndex:-1,active?demo:-1,active?variation:0);
       }
     },
     pickExhibit(raycaster,id) {

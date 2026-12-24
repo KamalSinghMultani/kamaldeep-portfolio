@@ -184,11 +184,13 @@ function buildShipyard({ Batch, group, glow }) {
   drum.position.set(5.61,3.11,-7.05);
   return {
     items:[{mesh:panel,focus:[boardX,3.08,-7.02]}, {mesh:bay,focus:[0,3.08,-7.02]}, {mesh:drum,focus:[5.61,3.11,-6.82]}],
-    animate(time, selected) {
+    animate(time, selected, progress) {
       clock.value=time;
-      drum.rotation.z=time*.17;
+      const pulse=sin(PI*Math.max(0,progress));
+      drum.rotation.z=time*.17+(selected===2 ? TAU*T.MathUtils.smoothstep(progress,0,1) : 0);
       panel.material.emissive.setHex(selected === 0 ? 0x432318 : 0);
-      bay.material.color.setScalar(selected === 1 ? 1 : .88 + .09 * sin(time*2.1));
+      panel.position.z=selected===0 ? .42*pulse : 0;
+      bay.material.color.setScalar(selected === 1 ? 1+.8*pulse : .88 + .09 * sin(time*2.1));
     },
   };
 }
@@ -267,12 +269,14 @@ function makeRelays({Batch, group, glow}) {
   const spark=glow([-7.97,5.08,-7.86],ivory,2.67,.87);
   return {
     item:{mesh,focus:[-6.52,3.15,-7.81]},
-    animate(time, selected, progress) {
+    animate(time, selected, progress, variation) {
       const active=selected===0&&progress>=0;
       line.visible=active;
       const fraction=T.MathUtils.smoothstep(progress,0,.79);
-      line.scale.x=Math.max(.0001,fraction);
-      spark.position.x=-7.97+fraction*2.89;
+      const direction=variation%2 ? -1 : 1;
+      line.position.x=direction>0 ? -7.97 : -5.08;
+      line.scale.x=direction*Math.max(.0001,fraction);
+      spark.position.x=line.position.x+direction*fraction*2.89;
       spark.material.opacity=active ? .97 : .22+.11*sin(time*2);
     },
   };
@@ -344,8 +348,9 @@ function makeRegister({Batch,group,glow}) {
   const pulse=glow([x+1.87*sin(PI/3),y+1.87*cos(PI/3),z+.84],amber,2,.62);
   return {
     item:{mesh,focus:[x,y,z+.25]},
-    animate(time, selected, progress) {
-      const amount=selected===2 ? T.MathUtils.smoothstep(progress,.025,.74) : 0;
+    animate(time, selected, progress, variation) {
+      const move=T.MathUtils.smoothstep(progress,.025,.74);
+      const amount=selected===2 && variation ? (variation%2 ? move : 1-move) : 0;
       dial.rotation.z=-PI*(1+amount)/6;
       pulse.material.opacity=T.MathUtils.smoothstep(amount,.75,1)*.98;
     },
@@ -360,8 +365,8 @@ function buildForge(kit) {
   const installations=[makeRelays(kit), makeHoneycomb(kit), makeRegister(kit)];
   return {
     items:installations.map(piece=>piece.item),
-    animate(time, selected, progress) {
-      for(const piece of installations) piece.animate(time,selected,progress);
+    animate(time, selected, progress, variation) {
+      for(const piece of installations) piece.animate(time,selected,progress,variation);
     },
   };
 }

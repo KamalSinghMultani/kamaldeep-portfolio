@@ -1,3 +1,6 @@
+import { drawExhibit } from './phoenix-art.mjs';
+import { DESTINATIONS } from './phoenix-journey.mjs';
+
 // Index order also sets the arrangement of the three objects at each landing.
 export const EXHIBIT_NAMES = Object.freeze({
   about: ['Celestial compass', 'Star atlas', 'Phoenix plume'],
@@ -16,21 +19,6 @@ export const STATION_NAMES = Object.freeze({
   skills: 'The Windworks',
   contact: 'Beacon Tower',
 });
-
-const projectDemos = [
-  {
-    action: 'Simulate directory replication',
-    result: 'The towers share a signal across two sites. In the lab, I checked that both domain controllers received the same changes.',
-  },
-  {
-    action: 'Simulate a task update',
-    result: 'The update spreads through the hive. HiveMind uses Firebase to share live task updates within a workspace.',
-  },
-  {
-    action: 'Simulate class registration',
-    result: 'The wheel tallies a booking. FlexiFit checks registration requests on the server before recording them.',
-  },
-];
 
 const entry = (subject, caption, notes = [], links = []) => ({ subject, caption, notes, links });
 
@@ -98,7 +86,8 @@ function displayLink(link) {
 export function createExhibitGuide({ onInspect, onNextStop, onPick, onDemonstrate, onDepart }) {
   const byId = id => document.getElementById(id);
   const panel = byId('resume-panel');
-  const notes = byId('exhibit-notes');
+  const control = byId('exhibit-demonstrate');
+  let variation = 0, route;
   let stationId;
   let records = [];
   let nextStop;
@@ -125,6 +114,26 @@ export function createExhibitGuide({ onInspect, onNextStop, onPick, onDemonstrat
   byId('landmark-leave').addEventListener('click',onDepart);
   byId('next-landmark').addEventListener('click',()=>onNextStop(nextStop));
 
+  function illustrate() {
+    const sketch=drawExhibit(stationId,index,variation);
+    const record=records[index];
+    byId('resume-title').textContent=sketch.title;
+    const object=EXHIBIT_NAMES[stationId][index];
+    byId('exhibit-subject').textContent=stationId==='projects' ? object+' · Simulation' :
+      stationId==='experience' ? record.notes[0]?.split(' · ').slice(0,2).join(' · ') : object;
+    // All SVG markup is local artwork. Resume text never enters the template.
+    byId('exhibit-art').innerHTML=sketch.art;
+    byId('exhibit-action').textContent=sketch.action || '';
+    control.disabled=!sketch.action;
+    control.setAttribute('aria-label',sketch.action || object);
+    byId('resume-summary').textContent=[record.subject,record.caption,...record.notes,
+      ...Array.from(control.querySelectorAll('text'),node=>node.textContent)].join('. ');
+    route=sketch.routeId ? DESTINATIONS.find(stop=>stop.id===sketch.routeId) : nextStop;
+    byId('exhibit-route').hidden=!route;
+    if(route)byId('exhibit-route').textContent='Route to '+route.name+' →';
+    if(sketch.action)onDemonstrate?.(stationId,index,variation);
+  }
+
   function inspect(selected) {
     if (!Number.isInteger(selected) || selected < 0 || selected >= records.length) return;
     const wasWide = index < 0;
@@ -132,26 +141,15 @@ export function createExhibitGuide({ onInspect, onNextStop, onPick, onDemonstrat
     presentScene(false);
     const record = records[index];
     panel.dataset.exhibit = String(index);
-    notes.open = false;
-    notes.hidden = !record.notes.length;
-    byId('exhibit-demo').hidden = stationId !== 'projects' || !onDemonstrate;
-    if (!byId('exhibit-demo').hidden) byId('exhibit-demonstrate').textContent = projectDemos[index].action;
-    byId('exhibit-result').textContent = '';
-    byId('resume-title').textContent = EXHIBIT_NAMES[stationId][index];
-    byId('exhibit-subject').textContent = record.subject;
-    byId('resume-summary').textContent = record.caption;
+    variation = 0;
+    onInspect(stationId,index);
+    illustrate();
     byId('exhibit-counter').textContent = `${index + 1} / ${records.length}`;
     byId('exhibit-previous').setAttribute('aria-label', `Inspect ${EXHIBIT_NAMES[stationId][(index + records.length - 1) % records.length]}`);
     byId('exhibit-next').setAttribute('aria-label', `Inspect ${EXHIBIT_NAMES[stationId][(index + 1) % records.length]}`);
-    byId('resume-content').replaceChildren(...record.notes.map(line => {
-      const item = document.createElement('li');
-      item.textContent = line;
-      return item;
-    }));
     byId('resume-links').replaceChildren(...record.links.map(displayLink));
     byId('resume-message').textContent = '';
     byId('exhibit-scroll').scrollTop = 0;
-    onInspect(stationId,index);
     if (wasWide) byId('resume-title').focus({preventScroll:true});
   }
 
@@ -163,10 +161,11 @@ export function createExhibitGuide({ onInspect, onNextStop, onPick, onDemonstrat
   byId('exhibit-previous').addEventListener('click', () => step(-1));
   byId('exhibit-next').addEventListener('click', () => step(1));
   byId('exhibit-world').addEventListener('click', event => onPick?.(event.clientX, event.clientY));
-  byId('exhibit-route').addEventListener('click', () => onNextStop?.(nextStop));
-  byId('exhibit-demonstrate').addEventListener('click', () => {
-    if (stationId !== 'projects' || !panel.open || !onDemonstrate) return;
-    if (onDemonstrate(stationId, index) !== false) byId('exhibit-result').textContent = projectDemos[index].result;
+  byId('exhibit-route').addEventListener('click', () => onNextStop?.(route));
+  control.addEventListener('click', () => {
+    if (index<0 || !panel.open) return;
+    variation++;
+    illustrate();
   });
   panel.addEventListener('keydown', event => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
@@ -195,8 +194,6 @@ export function createExhibitGuide({ onInspect, onNextStop, onPick, onDemonstrat
       nextStop = nextDestination;
       panel.dataset.station = stationId;
       byId('resume-eyebrow').textContent = `${STATION_NAMES[stationId]} / ${destination.name}`;
-      byId('exhibit-route').hidden = !nextStop;
-      if (nextStop) byId('exhibit-route').textContent = `Set course for ${STATION_NAMES[nextStop.id]} ↗`;
       byId('landmark-section').textContent = destination.name;
       byId('landmark-title').textContent = STATION_NAMES[stationId];
       byId('next-landmark').hidden = !nextStop;
