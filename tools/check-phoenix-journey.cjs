@@ -320,9 +320,9 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
     platforms.animate(.016,atForge(bird),quiet,onApproach(forge,eye,12));
     return cascade.material.uniforms.opening.value;
   };
-  assert.equal(gate(forge.approachStart,85),0,'The falls hide the Forge on arrival');
   const seals=platforms.entrance('projects');
   seals.reset();
+  assert.equal(gate(forge.approachStart,85),0,'The falls hide the Forge on arrival');
   assert.equal(gate(46,63),0,'Proximity alone cannot unlock the waterfall');
   seals.begin();
   seals.press(0,atForge(52));
@@ -333,8 +333,11 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
   assert.equal(gate(46,63),0);
   platforms.animate(1.04,far);
   seals.press(1,atForge(52));
+  platforms.animate(seals.duration*.5,far);
+  const halfway=gate(57,74);
+  assert(halfway>.45 && halfway<.55,'The falls part progressively during the opening');
   platforms.animate(7.5,far);
-  assert(gate(57,74) > 0 && gate(57,74) < 1,'The falls part progressively');
+  assert.equal(gate(84,101),.5,'The falls close progressively on retreat');
   assert.equal(gate(68,85),1,'The solved waterfall stays open at the hover point');
   assert.equal(gate(46,63),1,'The entrance is clear before the phoenix crosses');
   assert.equal(gate(19,49),1,'Keep the longer portrait camera arm clear');
@@ -346,6 +349,11 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
     'The new cliffs leave the whole entrance open for the wings');
   console.log('Tide Forge waterfall passed: concealment, approach, camera clearance, reverse flight and departure.');
 
+  const cover = [];
+  platforms.group.traverseVisible(node => {
+    if (node.isMesh && node.parent?.name.endsWith('-landing') && !node.material.transparent) cover.push(node);
+  });
+  assert(cover.some(mesh => mesh.name==='Basalt terraces'));
   const stations = ISLAND_TRAIL.filter(point => point.id);
   assert.deepEqual(stations.map(point => point.id), DESTINATIONS.map(point => point.id));
   const { sections } = JSON.parse(fs.readFileSync('dist/site/phoenix-resume.json', 'utf8'));
@@ -398,7 +406,7 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
       const ownHit = ray.intersectObject(object.mesh, true)[0];
       assert(ownHit, `The camera aims at the surface of ${object.name}`);
       // Invisible flight collision volumes do not occlude the rendered scene.
-      const blocker = ray.intersectObjects([...solid, ...platforms.colliders.filter(m => m.visible)], false)[0];
+      const blocker = ray.intersectObjects([...solid, ...cover, ...platforms.colliders.filter(m => m.visible)], false)[0];
       assert(!blocker || blocker.distance >= ownHit.distance - .12, `${object.name} is visible from its authored camera`);
       assert.equal(platforms.pickExhibit(ray, stop.id), index, `The visible object ${object.name} can be inspected directly`);
     }

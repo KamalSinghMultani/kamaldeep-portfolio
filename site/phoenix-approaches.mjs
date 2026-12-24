@@ -991,7 +991,9 @@ function headland(id,{group,gate},colliders) {
       const a=j*PI/12, seed=i*31+j;
       const width=17+sample(seed)*2.4+ridge*2.2;
       const x=width*cos(a);
-      const y=(j===0||j===12) ? base : 9+(height-9+ridge*(alpine?8:3)+sample(seed)*2)*sin(a);
+      // The Windworks sit just above the north lip of the observatory.
+      const saddle=alpine ? T.MathUtils.smoothstep(-z,5,19)*15 : 0;
+      const y=(j===0||j===12) ? base : 9+(height-9+ridge*(alpine?8:3)+sample(seed)*2-saddle)*sin(a);
       const pt=[x,y,z+sample(seed+153)*1.7];
       row.push(pt);
       if(i && j){
@@ -1011,7 +1013,7 @@ function headland(id,{group,gate},colliders) {
         const tint=['#0c4735','#186043','#294f35','#126051','#244837'][seed%5];
         bank.add(new T.IcosahedronGeometry(1),tint,[x,y+h*.78,z],[.23,seed,.2],[4.6,h*.72,4.4]);
         if(j%2===0)palms(bank,x,y+h*1.21,z,1.45);
-      }else if(alpine && j%2===0){
+      }else if(alpine && j%2===0 && z>0){
         bank.column([x,y+h*.53,z],.43,3.8,4+h,5,'#394668',[.25,seed,.19]);
       }
     }
@@ -1027,7 +1029,12 @@ function headland(id,{group,gate},colliders) {
       palms(bank,x+side*3,3+r*2,z,1.5);
     }
   }
-  for(let j=0;j<11;j++)rock(bank,(j-5)*3.4,base*.5,-23,5,Math.abs(base)*.5+height+3,5,j);
+  // Upright buttresses keep the back wall behind the mechanisms, even
+  // where the foundations continue a long way down the slope.
+  for(let j=0;j<11;j++){
+    const top=(alpine?11:height-3)+sample(j)*4;
+    bank.column([(j-5)*3.4,(top+base)/2,-22],3,4.6,top-base,7,stone[j%stone.length]);
+  }
   const ridge=outer.mesh(id+' ridge');
   group.add(ridge,bank.mesh(grove?'Emerald canopy':alpine?'Observatory spurs':'Basalt terraces'));
   colliders.push(ridge);
