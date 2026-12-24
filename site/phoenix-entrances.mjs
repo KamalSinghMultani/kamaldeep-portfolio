@@ -41,7 +41,7 @@ export function createEntrance(stop,group,audio) {
   const id=stop.id,spec=games[id];
   group.updateWorldMatrix(true,false);
   const frame=group.matrixWorld.clone().invert();
-  const local=new T.Vector3(),start=new T.Vector3(),end=new T.Vector3();
+  const local=new T.Vector3();
   const gate={
     ...spec,id,group,frame,elapsed:0,completed:false,count:0,progress:0,near:false,nearTime:0,charging:-1,
     targets:spec.points.map((point,i)=>{
@@ -53,7 +53,7 @@ export function createEntrance(stop,group,audio) {
       const target={node,lamp,point:new T.Vector3(...point),lit:false,age:0,heat:0};
       return target;
     }),
-    get ready(){return this.completed && this.progress>=.97;},
+    get ready(){return this.completed && this.elapsed>=this.duration;},
     get next(){return this.targets.findIndex(t=>!t.lit);},
     reset(){
       this.elapsed=this.count=this.progress=0;
@@ -110,29 +110,18 @@ export function createEntrance(stop,group,audio) {
       if(this.count===this.targets.length)this.unlock();
       return true;
     },
-    // Do not let a fast boost tunnel through closed scenery. Retreat and
-    // lateral travel stay available and the static island sweep runs next.
-    limit(a,b) {
-      if(this.ready)return;
-      start.copy(a).applyMatrix4(frame);
-      const edge=this.z+6;
-      if(Math.abs(start.x)>13||start.y< -4||start.y>18||Math.abs(start.z-edge)>3)return;
-      end.copy(b).applyMatrix4(frame);
-      if(start.z>=edge-.001&&end.z<edge&&end.z<start.z){
-        end.z=edge;
-        end.applyMatrix4(group.matrixWorld);
-        b.x=end.x;b.z=end.z;
-      }
-    },
+    // The closed volume ends just behind the targets. Leave room for the
+    // 1.2-unit pilot sphere to fly up to the last butterfly and the seals.
+    get threshold(){return this.z+6;},
+    // The controls, including Skip, are only available on the approach side.
     distance(pilot){
       local.copy(pilot).applyMatrix4(frame);
-      if(Math.abs(local.x)>19||Math.abs(local.y-7)>16||local.z< -12||local.z>this.z+36)return Infinity;
+      if(Math.abs(local.x)>16||Math.abs(local.y-8)>10||local.z<this.threshold-.1||local.z>this.z+36)return Infinity;
       return Math.hypot(local.x,local.y-8,(local.z-this.z)*.42);
     },
     approach(pilot){
-      if(this.completed)return;
+      if(this.completed||!Number.isFinite(this.distance(pilot)))return;
       this.begin();
-      local.copy(pilot).applyMatrix4(frame);
       for(const [i,t] of this.targets.entries()){
         if(t.lit)continue;
         const radius=id==='skills'?3.25:id==='about'?2.45:id==='education'?4.95:3.7;

@@ -55,15 +55,19 @@ function walkTrail(start, end, direction) {
   return { points, length };
 }
 
-export function plotRoute(position, destinationId, clip) {
+export function plotRoute(position, destinationId, clip, entranceOffset = 0) {
   const end = ISLAND_TRAIL.findIndex(point => point.id === destinationId);
   if (end < 0) return [];
   const stop=DESTINATIONS.find(s=>s.id===destinationId);
+  // Route to open air in front of a locked gate. Keep the island trail
+  // unchanged so other routes can still pass its junction in either direction.
+  const target = entranceOffset ? { ...onApproach(stop, entranceOffset), entrance: true,
+    name: stop.name + ' entrance' } : ISLAND_TRAIL[end];
   const dx=position.x-stop.position.x, dz=position.z-stop.position.z;
   const along=dz*Math.cos(stop.targetYaw)-dx*Math.sin(stop.targetYaw);
   const across=dx*Math.cos(stop.targetYaw)+dz*Math.sin(stop.targetYaw);
-  if (along>=0 && along<=(stop.approachStart ?? 60) && Math.abs(across)<7 && !clip(position,ISLAND_TRAIL[end],1.2).hit) {
-    return [ISLAND_TRAIL[end]];
+  if (along>=0 && along<=(stop.approachStart ?? 60) && Math.abs(across)<7 && !clip(position,target,1.2).hit) {
+    return [target];
   }
   const joins = ISLAND_TRAIL.map((point, index) => ({ point, index, distance: distance(position, point) }));
   joins.sort((a, b) => a.distance - b.distance);
@@ -73,6 +77,7 @@ export function plotRoute(position, destinationId, clip) {
   const outward = walkTrail(join.index, end, 1);
   const inward = walkTrail(join.index, end, -1);
   const points = outward.length <= inward.length ? outward.points : inward.points;
+  points[points.length - 1] = target;
   if (points.length > 1 && join.distance < 8 && !clip(position, points[1], 1.2).hit) points.shift();
   return points;
 }

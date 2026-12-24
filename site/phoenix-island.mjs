@@ -227,7 +227,9 @@ function redrawCourse() {
 }
 
 function chartCourse() {
-  course = selectedDestination ? plotRoute(flight.position, selectedDestination, collision.clipCamera) : [];
+  const gate = selectedDestination && waypoints.entrance(selectedDestination);
+  course = gate ? plotRoute(flight.position, selectedDestination, collision.clipCamera,
+    gate.ready ? 0 : gate.threshold + 2) : [];
   nextRouteCheck = performance.now() + 1500;
   redrawCourse();
 }
@@ -236,6 +238,7 @@ function updateCourse() {
   if (!waypoints || !started || journey.phase !== 'flying') return;
   $('guide-direction').parentElement.hidden = !selectedDestination;
   if (!selectedDestination) return;
+  if (course.at(-1)?.entrance && waypoints.entrance(selectedDestination).ready) chartCourse();
   let point = course[0];
   if (course.length > 1 && distance(flight.position, point) < 9 && !collision.clipCamera(flight.position, course[1], 1.2).hit) {
     course.shift(); redrawCourse(); point = course[0];
@@ -267,7 +270,10 @@ function flightStatus(commands) {
   if (journey.phase === 'takingOff') return 'Taking flight';
   if (overview) return 'Drag / arrows to orbit · scroll to zoom';
   if (flight.trick) return flight.trick.name === 'loop' ? 'Looping' : 'Rolling';
-  if (flight.blocked) return 'Obstacle · choose another direction';
+  if (flight.blocked) {
+    if (challenges.current) return challenges.current.completed ? 'Passage opening…' : 'Complete the entrance or choose Skip';
+    return 'Obstacle · choose another direction';
+  }
   if (flight.actualSpeed < .05) return 'Hovering · waiting for your command';
   if (commands.climb) return commands.climb > 0 ? 'Ascending' : 'Descending';
   if (commands.strafe) return 'Moving sideways';
@@ -555,10 +561,7 @@ async function initialize() {
   }
   // Lay out the first landmark offscreen before flight, including its fonts.
   prepareResume(arrival);
-  flight.config.resolveMotion = (a,b,radius)=>{
-    for(const gate of waypoints.entrances)gate.limit(a,b);
-    return collision.constrainMotion(a,b,radius);
-  };
+  flight.config.resolveMotion = collision.constrainMotion;
   resetFlight(flight);
   phoenix = createPhoenixVisual(birdAsset); actor.add(phoenix.group);
   updateActor(); phoenix.reset();

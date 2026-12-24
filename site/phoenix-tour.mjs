@@ -12,7 +12,7 @@ export function createTour(id, reduced, wake, audio) {
   controls.hidden=false;
   let index=Math.max(0,DESTINATIONS.findIndex(stop=>stop.id===id));
   let elapsed=0, playing=!reduced;
-  let reset=true,landed=false;
+  let reset=true,landed=false,openedAt=null;
   const focus=new Vector3();
   function select(delta){
     index=(index+delta+DESTINATIONS.length)%DESTINATIONS.length;
@@ -49,25 +49,28 @@ export function createTour(id, reduced, wake, audio) {
     const stop=DESTINATIONS[index],gate=waypoints.entrance(stop.id);
     if(reset){
       gate.reset();
+      openedAt=null;
       waypoints.focusExhibit(null);
       if(playing)gate.begin();
       reset=landed=false;
     }
     const ocean=stop.id==='contact';
     const slalom=stop.id==='about'||stop.id==='skills';
-    const end=ocean?8.35:stop.id==='skills'?7.3:6.65;
-    const t=MathUtils.smoothstep(elapsed,end-1.12,12.38);
+    // Follow the actual challenge clock even when a slower frame delays
+    // the final hit. The tour has no free-flight collision solver.
+    if(gate.ready && openedAt===null)openedAt=elapsed;
+    const t=openedAt===null?0:MathUtils.smoothstep(elapsed,openedAt,12.38);
     const settle=MathUtils.smoothstep(elapsed,10.6,12.26);
-    const reach=MathUtils.smoothstep(elapsed,0,5.5);
-    const waiting=gate.z+(ocean?20:10);
+    const reach=MathUtils.smoothstep(elapsed,0,4.1+gate.duration);
+    const waiting=gate.threshold+(ocean?5:2);
     let z=MathUtils.lerp(stop.approachStart,waiting,reach);
     let height=ocean?6:7.2;
     let x=0,bank=0;
     if(slalom){
       // A short bank through each collectible, then coast towards the opening.
       const [a,b,c]=gate.points;
-      const path=[[0,7.2,stop.approachStart],a,b,c,[0,7.2,c[2]-1.25]];
-      const beats=[0,1,2.55,4.1,5.54];
+      const path=[[0,7.2,stop.approachStart],a,b,c,[0,7.2,gate.threshold]];
+      const beats=[0,1,2.55,4.1,4.1+gate.duration];
       const i=elapsed<1?0:elapsed<2.55?1:elapsed<4.1?2:3;
       const f=MathUtils.clamp((elapsed-beats[i])/(beats[i+1]-beats[i]),0,1);
       const u=MathUtils.smoothstep(f,0,1);

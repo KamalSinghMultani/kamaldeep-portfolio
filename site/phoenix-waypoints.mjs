@@ -178,6 +178,16 @@ export function createWaypoints(destinations,audio) {
     landing.position.copy(position); landing.rotation.y = -targetYaw;
     group.add(landing);
     const gate=createEntrance(destination,landing,audio);
+    // One oriented shell covers the court and its passage on all six sides.
+    // The collision grid is built once. Only the gate state changes at runtime.
+    const front = gate.threshold - 1.25, back = -20;
+    const barrier = new THREE.Mesh(new THREE.BoxGeometry(36,32,front-back));
+    barrier.name = id+' closed entrance';
+    barrier.position.set(0,8,(front+back)/2);
+    barrier.visible = false;
+    barrier.collisionEnabled = () => !gate.ready;
+    landing.add(barrier);
+    colliders.push(barrier);
     const kit = createKit(landing);
     kit.gate=gate;
     const courtGroup=id==='contact'?new THREE.Group():landing;

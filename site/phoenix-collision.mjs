@@ -56,7 +56,7 @@ export function createCollisionWorld(meshes, {
       const shape = new THREE.Triangle(...points), normal = shape.getNormal(new THREE.Vector3());
       if (normal.lengthSq() < .5) { degenerateTriangles++; continue; }
       const bounds = new THREE.Box3().setFromPoints(points);
-      const triangle = { shape, normal, bounds };
+      const triangle = { shape, normal, bounds, enabled: mesh.collisionEnabled };
       const id = triangles.push(triangle) - 1;
       minWorld.min(bounds.min); maxWorld.max(bounds.max);
       const x0 = cell(bounds.min.x), x1 = cell(bounds.max.x);
@@ -118,6 +118,7 @@ export function createCollisionWorld(meshes, {
     if (aMotion < 1e-18) return null;
     for (const id of query(start, temporaryEnd, radius)) {
       const triangle = triangles[id], { shape, normal: n } = triangle;
+      if (triangle.enabled && !triangle.enabled()) continue;
       const signed = n.dot(offset.copy(start).sub(shape.a)), toward = n.dot(motion);
       let time = Infinity, side = 1;
       if (signed >= radius - 1e-7 && toward < -1e-10) time = (radius - signed) / toward;
@@ -177,6 +178,7 @@ export function createCollisionWorld(meshes, {
       let depth = 1e-7, recovery = null, triangleId = -1;
       for (const id of query(position, position, effectiveRadius)) {
         const triangle = triangles[id];
+        if (triangle.enabled && !triangle.enabled()) continue;
         triangle.shape.closestPointToPoint(position, closest);
         offset.copy(position).sub(closest);
         const distance = offset.length(), penetration = effectiveRadius - distance;

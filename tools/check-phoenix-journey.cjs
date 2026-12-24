@@ -177,13 +177,59 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
   platforms.focusExhibit(null);
   console.log('Phoenix motion passed: all six scenes advance at long range and on the perch, and respect reduced motion.');
 
+  const landingWorld = createCollisionWorld([...solid, ...platforms.colliders]);
+  const shells = platforms.colliders.filter(mesh => mesh.collisionEnabled);
+  assert.equal(shells.length, 6);
+  for (const from of DESTINATIONS) {
+    const start = onApproach(from, from.approachStart);
+    for (const stop of DESTINATIONS) {
+      const gate = platforms.entrance(stop.id);
+      const route = plotRoute(start, stop.id, landingWorld.clipCamera, gate.threshold + 2);
+      const label = from.id + ' to ' + stop.id;
+      assert(route.at(-1)?.entrance && Number.isFinite(gate.distance(route.at(-1))), label + ' ends outside the gate');
+      let previous = start;
+      for (const point of route) {
+        assert(!landingWorld.clipCamera(previous, point, 1.2).hit, label + ' clear route to ' + point.name);
+        previous = point;
+      }
+    }
+  }
   for(const stop of DESTINATIONS){
     const game=platforms.entrance(stop.id);
-    const approach=onApproach(stop,game.z+7),crossing=onApproach(stop,game.z+5);
+    const gatesOnly = createCollisionWorld(shells.filter(mesh => mesh.parent === game.group));
+    const approach=onApproach(stop,game.z+7);
+    const outside = onApproach(stop,stop.approachStart);
+    const inside = onApproach(stop,0);
+    const world = (x,y,z) => new THREE.Vector3(x,y,z).applyMatrix4(game.group.matrixWorld);
+    const local = p => new THREE.Vector3().copy(p).applyMatrix4(game.frame);
     assert(!game.ready && !game.completed);
-    game.limit(approach,crossing);
-    assert(Math.abs(new THREE.Vector3().copy(crossing).applyMatrix4(game.frame).z-game.z-6)<1e-5,
+    const blocked = landingWorld.constrainMotion(outside,inside,1.2);
+    assert(blocked.hit && Math.abs(local(blocked.position).z - game.threshold) < .05,
       stop.id+' protects the entrance while closed');
+    assert(!landingWorld.constrainMotion(blocked.position,outside,1.2).hit,stop.id+' retreat is clear');
+    assert(Number.isFinite(game.distance(blocked.position)), stop.id+' challenge works at contact');
+    assert(!gatesOnly.clipCamera(world(0,32,game.threshold+10),world(0,32,-22),1.2).hit, stop.id+' free overflight');
+    // Cross the whole volume in a single sweep from faces, edges and corners.
+    // Cover the approach corridor as well as the landing circle.
+    for (const z of [0,game.z-5]) {
+      const center = world(0,8,z);
+      for (const x of [-1,0,1]) for (const y of [-1,0,1]) for (const d of [-1,0,1]) {
+        if (!x && !y && !d) continue;
+        const from = world(30*x,8+30*y,z+65*d), to = world(-30*x,8-30*y,z-65*d);
+        const label = stop.id+' '+[x,y,d,z].join('/');
+        assert(gatesOnly.clipCamera(from,to,.55).hit, label+' clips camera');
+        const result = gatesOnly.constrainMotion(from,to,1.2);
+        const p = local(result.position);
+        assert(result.hit && (Math.abs(p.x)>=18 || p.y>=24 || p.y<=-8 || p.z<=-20 || p.z>=game.threshold-1.25),
+          label+' swept body remains outside');
+        assert(landingWorld.clipCamera(from,center,1.2).hit, label+' blocked with real terrain');
+      }
+    }
+    for (const p of [world(0,8,-22),world(19,8,game.z),world(0,26,0),world(0,-10,0),inside]) {
+      assert.equal(game.distance(p),Infinity,stop.id+' no remote controls');
+      game.approach(p);
+      assert(!game.near && !game.count);
+    }
     if(game.ordered)assert(!game.hit(1,approach),'No out-of-order shortcuts');
     const pilot=onApproach(stop,stop.approachStart);
     game.approach(pilot);
@@ -198,16 +244,21 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
     assert(game.completed&&!game.ready);
     platforms.animate(.45*game.duration,far);
     assert(game.progress>0&&game.progress<1,'Opening continues from far away');
-    platforms.animate(game.duration,far);
+    platforms.animate(.54*game.duration,far);
+    assert(!game.ready && landingWorld.clipCamera(outside,inside,1.2).hit,stop.id+' blocks until the opening finishes');
+    platforms.animate(.02*game.duration,far);
     assert(game.ready);
+    assert(!landingWorld.clipCamera(outside,inside,1.2).hit,stop.id+' passage opens without rebuilding the world');
     assert.equal(cues.filter(([id,event])=>id===stop.id&&event==='hit').length,game.targets.length);
     assert.equal(cues.filter(([id,event])=>id===stop.id&&event==='open').length,1);
     game.reset();
     assert(!game.ready&&game.count===0);
+    assert(landingWorld.clipCamera(outside,inside,1.2).hit,stop.id+' replay closes the gate again');
     game.unlock();
     platforms.animate(0,far,true);
     assert(game.ready,'Skip works with reduced motion');
   }
+  console.log('Closed gates passed 36 routes and 312 swept approaches from faces, edges and corners.');
   const fires=platforms.entrance('experience');
   fires.reset();
   fires.begin();
@@ -232,7 +283,7 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
   platforms.animate(8,far);
   platforms.group.updateMatrixWorld(true);
   console.log('Six entrance challenges passed proximity, ordering, audio triggers, replay, and skip.');
-  const landingWorld = createCollisionWorld([...solid, ...platforms.colliders]);
+
   const collisionOptions = { resolveMotion: landingWorld.constrainMotion };
   const forge = DESTINATIONS.find(stop => stop.id === 'projects');
   const cascade = platforms.group.getObjectByName('Forge cascade');
@@ -397,6 +448,30 @@ const { loadGeometry } = require('./phoenix-test-assets.cjs');
     }
   }
   assert.equal(realApproaches, 294);
+  // The cinematic path is independent of the free-flight physics. At low
+  // frame rates the final input can arrive later than its scheduled beat.
+  const { createTour } = await import(local('site/phoenix-tour.mjs'));
+  const controls = { querySelectorAll: () => [{}, { setAttribute() {} }, {}], querySelector: () => ({}) };
+  global.document = { getElementById: () => controls };
+  global.window = { addEventListener() {} };
+  const camera = new THREE.PerspectiveCamera(), bird = new THREE.Group(), lamp = new THREE.Group();
+  for (const stop of DESTINATIONS) {
+    const game = platforms.entrance(stop.id);
+    const play = createTour(stop.id, false, () => {}, { hold() {}, cue() {} });
+    let entered = false;
+    for (let i=0; i<64; i++) {
+      play(.2, camera, bird, { update() {} }, platforms, lamp);
+      const p = bird.position.clone().applyMatrix4(game.frame);
+      if (p.z < game.threshold - .001) {
+        assert(game.ready, stop.id+' tour cannot enter early');
+        entered = true;
+      }
+    }
+    assert(entered && separation(bird.position,onApproach(stop,0,stop.landingHeight)) < .01, stop.id+' tour lands');
+  }
+  delete global.document;
+  delete global.window;
+  console.log('All six tour paths waited for the gates and landed at 200 ms per frame.');
   console.log(`Phoenix actual landing world passed: ${realApproaches} approaches across six pads, including imported island/boat and exact platform colliders, departure and free hover.`);
   console.log('Phoenix journey passed: all six land/read/fly-away sections, approach gates, continuous transitions, pause/time bounds, cancellation/reset, preflight and dynamic obstacles, blocked takeoff and frame-rate equivalence.');
 })().catch(error=>{ console.error(error); process.exitCode=1; });

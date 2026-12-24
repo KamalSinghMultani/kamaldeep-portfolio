@@ -22,8 +22,9 @@ clip drives the original rig with its body anchored to the pilot; the island's
 presentation turntable is disabled.
 
 Open `flight.html?tour` for a fly-through of all six résumé landmarks.
-In free flight, hold **W** to pass the waterfalls. Release above Moonrise Quay
-and press **Enter** to land.
+In free flight, approach the front of each landmark and complete its challenge
+or choose **Skip**. The trail continues inside once the gate finishes opening.
+Release above the landing circle and press **Enter** to land.
 Choose a gold diamond or use **← / →** to inspect an object. **Escape** returns
 to the full scene. Chart a course to another landmark to see the flight path,
 or choose **Fly away** to explore freely. The Tide Forge contains interactive
