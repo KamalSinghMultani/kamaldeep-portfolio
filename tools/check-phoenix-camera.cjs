@@ -26,6 +26,11 @@ const path = require('node:path');
   updateCameraRig(state, descending, 0);
   assert.deepEqual([state.position.toArray(), state.focus.toArray(), state.up.toArray(), state.fov], snapshot, 'Pause holds the rig exactly');
 
+  const look = createCameraState({ ...pilot(), turnRate: 1 });
+  assert(look.focus.x > 0 && look.position.x === 0, 'The focus anticipates a turn without shifting the eye');
+  const stopped = createCameraState({ ...pilot(), turnRate: 1, actualSpeed: 0 });
+  assert.equal(stopped.focus.x, 0, 'A blocked or hovering pilot has no forward turn lead');
+
   const turning = pilot(), rig = createCameraState(turning);
   let last = rig.position.clone();
   for (let i = 0; i < 240; i++) {

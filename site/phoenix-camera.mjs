@@ -68,7 +68,7 @@ export function updateCameraRig(state, pilot, deltaSeconds, options = {}, snap =
   const dt = Math.min(Math.max(0, deltaSeconds || 0), config.maximumDelta);
   const { body, desiredOffset, desiredLook, anchor, eye, arm, direction } = state.scratch;
   body.set(finite(pilot?.position?.x, 0), finite(pilot?.position?.y, 0), finite(pilot?.position?.z, 0));
-  const yaw = finite(pilot?.yaw, 0), pitch = finite(pilot?.pitch, 0), speed = finite(pilot?.speed, 17);
+  const yaw = finite(pilot?.yaw, 0), pitch = finite(pilot?.pitch, 0), speed = finite(pilot?.actualSpeed, finite(pilot?.speed, 17));
   if (snap) state.headingYaw = yaw;
   else {
     const error = wrap(yaw - state.headingYaw);
@@ -79,9 +79,12 @@ export function updateCameraRig(state, pilot, deltaSeconds, options = {}, snap =
   const portrait = Math.max(1, .8 / config.aspect);
   const distance = (config.distance + Math.max(0, speed - 17) * .035) * portrait;
   desiredOffset.set(-Math.sin(state.headingYaw) * distance, config.height * Math.sqrt(portrait), Math.cos(state.headingYaw) * distance);
-  desiredLook.set(Math.sin(yaw) * Math.cos(pitch) * config.lookAhead,
+  // Look slightly into a moving turn without tilting the horizon or
+  // swinging the camera during a stationary yaw.
+  const lead = MathUtils.clamp(finite(pilot?.turnRate, 0) * .14, -.2, .2) * MathUtils.smoothstep(speed, 0, 15);
+  desiredLook.set(Math.sin(yaw + lead) * Math.cos(pitch) * config.lookAhead,
     config.focusHeight + Math.sin(pitch) * config.lookAhead,
-    -Math.cos(yaw) * Math.cos(pitch) * config.lookAhead);
+    -Math.cos(yaw + lead) * Math.cos(pitch) * config.lookAhead);
   if (snap) { state.offset.copy(desiredOffset); state.lookOffset.copy(desiredLook); }
   else {
     state.offset.lerp(desiredOffset, attenuation(config.offsetResponse, dt));

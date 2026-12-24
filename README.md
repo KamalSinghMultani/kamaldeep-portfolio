@@ -13,7 +13,9 @@ drag/arrow-key orbit and scroll zoom.
 
 The flight controller starts stationary and moves only on command. Vertical
 movement is independent of horizontal travel; releasing an axis stops its drift.
-Pitch and bank are visual poses. The experience has a separate damped
+Hold **W + C** to dive. Keep **W** held to carry speed into level flight
+or add **Space** to pull up. Boost and dive speed share a cap. Turns tighten
+near hover and bank more at speed. The experience has a separate damped
 chase camera and continuous collisions against the island's actual 3D surfaces.
 Descent input is never replaced by an automatic terrain climb. The provided wing
 clip drives the original rig with its body anchored to the pilot; the island's

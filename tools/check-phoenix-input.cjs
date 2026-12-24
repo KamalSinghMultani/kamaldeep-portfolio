@@ -10,6 +10,10 @@ const { pathToFileURL } = require('node:url');
   const advance = (codes, seconds = 1, pointer) => {
     for (let i = 0; i < seconds * 60; i++) stepFlight(state, readFlightCommands(new Set(codes), pointer), 1 / 60);
   };
+  advance([], 1, { forward: .03, turn: -.05, climb: .02 });
+  assert.equal(state.yaw.toFixed(2), '0.70');
+  const fine = readFlightCommands(new Set(), { turn: .25, forward: 1, climb: -1 });
+  assert(fine.turn > 0 && fine.turn < .25 && fine.forward === 1 && fine.climb === -1);
   advance([]);
   assert.deepEqual(state.position, { x: 0, y: 60, z: 0 }, 'No key means no automatic flight');
   advance(['KeyW']); assert(Math.hypot(state.position.x, state.position.z) > 5);

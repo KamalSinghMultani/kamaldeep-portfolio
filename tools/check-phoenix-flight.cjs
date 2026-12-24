@@ -97,6 +97,38 @@ const path = require('node:path');
     near(state.yaw, rates[0].yaw, .001); near(state.speed, rates[0].speed, .001);
   });
   const boost = simulate(make(), { forward: 1, boost: true }, 2); assert(boost.actualSpeed > 29.9);
+  const hoverTurn = simulate(make(), { turn: 1 }, 1);
+  const cruiseTurn = simulate(make(), { forward: 1, turn: 1 }, 1);
+  const fastTurn = simulate(make(), { forward: 1, turn: 1, boost: true }, 1);
+  assert(hoverTurn.turnRate > cruiseTurn.turnRate && cruiseTurn.turnRate > fastTurn.turnRate);
+  near(hoverTurn.bank, 0);
+  assert(fastTurn.bank < cruiseTurn.bank && cruiseTurn.bank < 0);
+  const dive = fps => simulate(make({ position: { x: 0, y: 100, z: 0 } }),
+    { forward: 1, climb: -1, turn: .45 }, 2, fps);
+  const glider = dive(60), pullUp = dive(60);
+  assert(glider.actualSpeed > 20 && glider.actualSpeed < 30);
+  for (const fps of [10, 30, 120, 144]) {
+    const other = dive(fps);
+    assert(separation(other.position, glider.position) < .025);
+    near(other.diveSpeed, glider.diveSpeed, .01);
+  }
+  const level = glider.position.y;
+  simulate(glider, { forward: 1 }, .5);
+  assert.equal(glider.position.y, level);
+  simulate(pullUp, { forward: 1, climb: 1 }, .5);
+  assert(glider.actualSpeed > 18 && pullUp.actualSpeed < glider.actualSpeed && pullUp.position.y > level);
+  const afterDive = { ...glider.position };
+  stepFlight(glider, {}, 1/60);
+  assert.deepEqual(glider.position, afterDive);
+  assert.equal(glider.diveSpeed, 0);
+  assert.equal(simulate(make(), { climb: -1 }, 1).diveSpeed, 0);
+  const floorDive = make({ position: { x: 0, y: 2.5, z: 0 } });
+  assert.equal(simulate(floorDive, { forward: 1, climb: -1 }, 2).diveSpeed, 0);
+  const boostedDive = simulate(make(), { forward: 1, climb: -1, boost: true }, 1);
+  assert(boostedDive.actualSpeed <= 30);
+  stepFlight(boostedDive, { brake: true }, 1/60);
+  assert.equal(boostedDive.diveSpeed, 0);
+
   const beforeBrake = { ...boost.position }, beforeBrakeYaw = boost.yaw;
   stepFlight(boost, { forward: 1, strafe: 1, climb: 1, turn: 1, boost: true, brake: true }, 1 / 60);
   assert.deepEqual(boost.position, beforeBrake); assert.equal(boost.yaw, beforeBrakeYaw);

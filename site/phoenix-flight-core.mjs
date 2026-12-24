@@ -26,8 +26,8 @@ const validPosition = p => p && [p.x, p.y, p.z].every(Number.isFinite);
 
 export const DEFAULT_FLIGHT_OPTIONS = Object.freeze({
   cruiseSpeed: 17, boostSpeed: 30,
-  speedResponse: 5.5, turnResponse: 5.8, pitchResponse: 5.2, bankResponse: 4.8,
-  maximumTurnRate: 1.08, maximumPitch: .65, maximumBank: .62,
+  speedResponse: 7.5, turnResponse: 9, pitchResponse: 7, bankResponse: 7.5,
+  maximumTurnRate: 1.48, maximumPitch: .65, maximumBank: .62,
   minimumAltitude: 2.5, maximumAltitude: 160, worldRadius: 400,
   boundaryMargin: 32, bodyRadius: 1.2, maximumDelta: .2,
   integrationStep: 1 / 120, rollDuration: 1.15, loopDuration: 3.2,
@@ -97,7 +97,7 @@ export function resetFlight(state, options = {}) {
   state.yaw = angle(finite(options.yaw, state.spawn.yaw));
   state.pitch = clamp(finite(options.pitch, state.spawn.pitch), -state.config.maximumPitch, state.config.maximumPitch);
   state.bank = 0; state.turnRate = 0;
-  state.speed = 0;
+  state.speed = 0; state.diveSpeed = 0;
   Object.assign(state.commandVelocity ??= {}, { forward: 0, strafe: 0, climb: 0 });
   state.actualSpeed = 0; state.paused = Boolean(options.paused); state.time = 0; state.distance = 0;
   state.boundaryAssist = 0;
@@ -143,7 +143,7 @@ export function requestTrick(state, name) {
       if (result.hit || result.startedPenetrating || distance(result.position, next) > 1e-4) return reject('The loop path is obstructed. Move into open air.');
       previous = next;
     }
-    state.pitch = trick.pitch; state.turnRate = 0;
+    state.pitch = trick.pitch; state.turnRate = 0; state.diveSpeed = 0;
   }
   state.trick = trick; state.trickRoll = 0; state.trickPitch = 0;
   state.trickRejectedReason = ''; state.trickCancelledReason = '';
@@ -218,12 +218,19 @@ export function stepFlight(state, input = {}, deltaSeconds = 0, options) {
       else if (phase >= 1 - 1e-10) { state.trick = null; state.trickPitch = 0; }
     } else {
       if (turn === 0 || state.turnRate * turn < 0) state.turnRate = 0;
-      const yaw = damped(state.turnRate, turn * c.maximumTurnRate, c.turnResponse, h);
+      // Tight pivots at a hover, wider arcs at speed. Use the previous
+      // substep's horizontal velocity so vertical travel never slows steering.
+      const horizontal = Math.hypot(state.commandVelocity.forward, state.commandVelocity.strafe);
+      const pace = horizontal / Math.max(1, c.boostSpeed);
+      const turnLimit = c.maximumTurnRate / Math.sqrt(1 + 1.5 * pace * pace);
+      const yaw = damped(state.turnRate, turn * turnLimit, c.turnResponse, h);
       const yawMid = state.yaw + yaw.integral * .5;
       state.turnRate = yaw.value; state.yaw = angle(state.yaw + yaw.integral);
       const targetPitch = vertical * c.maximumPitch;
       state.pitch = damped(state.pitch, targetPitch, c.pitchResponse, h).value;
-      const turnBank = c.maximumTurnRate > 0 ? -state.turnRate / c.maximumTurnRate * c.maximumBank : 0;
+      // Coordinated turn, tan(bank) = lateral acceleration / apparent gravity.
+      // Use game-scale gravity so a cruise turn leaves room for a stronger bank.
+      const turnBank = -Math.atan2(horizontal * state.turnRate, 38);
       state.bank = damped(state.bank, clamp(turnBank - strafe * c.maximumBank * .65, -c.maximumBank, c.maximumBank), c.bankResponse, h).value;
       const radius = Math.hypot(old.x, old.z);
       const edge = clamp((radius - (c.worldRadius - c.boundaryMargin)) / c.boundaryMargin, 0, 1);
@@ -231,7 +238,11 @@ export function stepFlight(state, input = {}, deltaSeconds = 0, options) {
       const requestedZ = -Math.cos(yawMid) * forward + Math.sin(yawMid) * strafe;
       const outward = radius > 1e-8 ? Math.max(0, (old.x * requestedX + old.z * requestedZ) / radius) : 0;
       state.boundaryAssist = edge * outward;
-      const baseSpeed = (input.boost ? c.boostSpeed : c.cruiseSpeed) * (1 - state.boundaryAssist);
+      // Only a held forward command carries energy out of a dive. Boost
+      // already reaches the speed limit, so the two bonuses never stack.
+      if (forward <= 0) state.diveSpeed = 0;
+      const cruise = c.cruiseSpeed + state.diveSpeed;
+      const baseSpeed = (input.boost ? c.boostSpeed : cruise) * (1 - state.boundaryAssist);
       const travel = {};
       for (const [axis, command] of [['forward', forward], ['strafe', strafe], ['climb', vertical]]) {
         if (command === 0 || state.commandVelocity[axis] * command < 0) state.commandVelocity[axis] = 0;
@@ -245,6 +256,15 @@ export function stepFlight(state, input = {}, deltaSeconds = 0, options) {
       const next = { x: old.x + Math.sin(yawMid) * travel.forward + Math.cos(yawMid) * travel.strafe,
         y: old.y + travel.climb, z: old.z - Math.cos(yawMid) * travel.forward + Math.sin(yawMid) * travel.strafe };
       const constrained = applyMotion(state, old, next, vertical, { yaw: yawMid, forward, strafe, climb: vertical });
+      // Charge from real height lost, never from holding Down at a floor.
+      // A pull-up spends the extra speed faster than a level glide.
+      if (constrained.blocked || constrained.result.hit) state.diveSpeed = 0;
+      else if (forward > 0) {
+        const drop = old.y - state.position.y;
+        const drag = Math.exp(-.72 * h);
+        const capacity = Math.max(0, (c.boostSpeed - c.cruiseSpeed) * .55);
+        state.diveSpeed = clamp(state.diveSpeed * drag + drop * (drop > 0 ? .52 * forward : .36), 0, capacity);
+      }
       if (constrained.result.hit && state.trick) cancelTrick(state, 'Roll interrupted by an obstacle.');
       if (state.trick) {
         state.trick.elapsed = Math.min(state.trick.duration, state.trick.elapsed + h);

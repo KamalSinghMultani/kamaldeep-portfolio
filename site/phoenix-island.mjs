@@ -348,7 +348,7 @@ function applyJourneyPose() {
   if (!journey.pose) return;
   Object.assign(flight.position, journey.pose.position);
   flight.yaw = journey.pose.yaw; flight.pitch = journey.pose.pitch; flight.bank = journey.pose.bank;
-  flight.speed = 0; flight.actualSpeed = 0; flight.turnRate = 0;
+  flight.speed = 0; flight.diveSpeed = 0; flight.actualSpeed = 0; flight.turnRate = 0;
   flight.trick = null; flight.trickPitch = 0; flight.trickRoll = 0;
   Object.assign(flight.commandVelocity, { forward: 0, strafe: 0, climb: 0 });
   Object.assign(flight.velocity, { x: 0, y: 0, z: 0 });
