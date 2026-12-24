@@ -2,7 +2,7 @@ name: Portfolio CI/CD
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'experiment/portfolio-minigame']
   pull_request:
     branches: [main]
   workflow_dispatch:

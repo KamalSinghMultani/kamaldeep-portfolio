@@ -71,7 +71,7 @@ Install validation dependencies with `python -m pip install -r requirements-dev.
 
 ## CI/CD and contribution workflow
 
-Pull requests to `main` run the production build, all JavaScript checks, and the HTML/link/HTTP/PDF release checks. Passing pushes to `main` deploy `dist/site/` to [GitHub Pages](https://kamalsinghmultani.github.io/kamaldeep-portfolio/). Manual runs from the Actions tab also support deployment from `main`.
+Pushes to `experiment/portfolio-minigame` and pull requests to `main` run the production build, all JavaScript checks, and the HTML/link/HTTP/PDF release checks. Passing pushes to `main` deploy `dist/site/` to [GitHub Pages](https://kamalsinghmultani.github.io/kamaldeep-portfolio/). Manual runs from the Actions tab also support deployment from `main`.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for local commands, branch naming, Conventional Commits, deployment setup, and rollback instructions. Generated release files stay out of Git and are rebuilt by CI. Actions use pinned commit SHAs, with weekly Dependabot updates.
 

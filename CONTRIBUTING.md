@@ -50,7 +50,7 @@ unrelated work, commit secrets, or force-push shared history.
 ## CI/CD
 
 `.github/workflows/portfolio.yml` builds and checks pull requests targeting `main`,
-pushes to `main`, and manual workflow runs. Only a successful build from `main`
+pushes to `main` or `experiment/portfolio-minigame`, and manual workflow runs. Only a successful build from `main`
 uploads a Pages artifact and enters the deployment job. Pull requests do not get
 deployment permissions. The deploy job uses the `github-pages` environment and
 OpenID Connect; no personal deployment token or repository secret is needed.
